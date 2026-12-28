@@ -25,6 +25,26 @@ import { Board3D } from './components/board3d';
 
 O Three.js só é baixado quando o tabuleiro aparece. Parado, ele não redesenha. Sem WebGL, aparece um tabuleiro simples que funciona igual.
 
+## Câmera do jogador
+
+Roda do mouse ou pinça dá zoom (1x a 3x), arrastar move. O limite mantém o tabuleiro sempre à vista, e um gesto nunca vira jogada. No teclado, `+`, `-` e `0` com o foco no tabuleiro.
+
+- **`onCameraMove(moved)`**: avisa quando a câmera sai do lugar e quando volta. Serve para mostrar o botão de centralizar.
+- **`resetCamera`**: número. Trocar o valor leva a câmera de volta. Trocar a `vista` também centraliza.
+
+## Tela inicial
+
+```tsx
+<BoardDemo insets={{ top: 150, bottom: 30, left: 340, right: 310 }} onReady={() => setReady(true)} />
+```
+
+Joga sozinho em ciclos de uns 27 segundos, sem Firebase. O roteiro e os cortes de câmera estão em `showcase.ts`.
+
+- É só enfeite: não recebe toque, foco nem rolagem, e some para leitores de tela.
+- `onReady` vem depois do primeiro quadro desenhado. Sem WebGL ele não vem: mantenha o tabuleiro reserva até lá.
+- Para com a aba escondida ou fora da tela. Com movimento reduzido, mostra uma cena parada.
+- Mantenha os cortes a mais de 2 segundos um do outro, por causa de quem é sensível a luz piscando.
+
 ## Demonstração
 
-`npm run dev` e abra `/src/components/board3d/demo/index.html`. Usa dados falsos, não liga ao Firebase e não entra na versão publicada. Com `?semwebgl` ou `?calmo` no fim do endereço, mostra o tabuleiro reserva ou o modo com animações reduzidas.
+`npm run dev` e abra `/src/components/board3d/demo/index.html`. Usa dados falsos, não liga ao Firebase e não entra na versão publicada. Com `?inicial`, mostra o tabuleiro da tela inicial. Com `?semwebgl` ou `?calmo` no fim do endereço, mostra o tabuleiro reserva ou o modo com animações reduzidas.

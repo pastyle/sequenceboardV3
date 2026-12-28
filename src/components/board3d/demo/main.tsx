@@ -5,7 +5,7 @@ import type { BoardState, CellPosition, Player, Team } from '../../../types/game
 import { BOARD_MATRIX } from '../../../game/constants';
 import { isValidMove } from '../../../game/rules';
 import { checkWin } from '../../../game/sequence';
-import { Board3D, SHAPES, cardFace } from '..';
+import { Board3D, BoardDemo, SHAPES, cardFace } from '..';
 import { TILE_FLOOR } from '../theme';
 import { PieceFace } from '../../../ui/PieceFace';
 import { pieceInfo } from '../../../ui/pieces';
@@ -73,6 +73,8 @@ function Demo() {
     const [table, setTable] = useState<Table>(() => ({ board: startBoard(), win: [] }));
     const [selected, setSelected] = useState<string | null>(null);
     const [vista, setVista] = useState<Vista>(() => innerWidth < 640 && innerHeight > innerWidth ? 'cima' : '3d');
+    const [moved, setMoved] = useState(false);
+    const [reset, setReset] = useState(0);
     const [tip, setTip] = useState('Escolha uma peça e toque em uma casa acesa');
     const meter = useRef<HTMLParagraphElement>(null);
     const frames = useRef<number[]>([]);
@@ -138,10 +140,12 @@ function Demo() {
             <Board3D
                 className="tabuleiro" board={table.board} currentPlayer={ME} selectedCard={selected} lastMove={table.last}
                 winningCells={table.win} onCellClick={onCell} vista={vista} insets={insets} onFrame={onFrame}
+                resetCamera={reset} onCameraMove={setMoved}
             />
             <header><h1>Tabuleiro 3D</h1><p>Demonstração com dados falsos</p></header>
             <div className="controles">
                 <button className="b p" onClick={() => setVista(v => v === '3d' ? 'cima' : '3d')}>{vista === '3d' ? 'De cima' : 'Em 3D'}</button>
+                {moved && <button className="b p" onClick={() => setReset(n => n + 1)}>Centralizar</button>}
                 <button className="b" onClick={strike}>Remover torre</button>
                 <button className="b" onClick={win}>Vitória</button>
                 <button className="b" onClick={crowd}>Encher</button>
@@ -163,4 +167,16 @@ const query = new URLSearchParams(location.search);
 if (query.has('semwebgl')) HTMLCanvasElement.prototype.getContext = () => null;
 if (query.has('calmo')) window.matchMedia = () => Object.assign(new EventTarget(), { matches: true }) as unknown as MediaQueryList;
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Demo /></StrictMode>);
+/** ?inicial mostra o tabuleiro da tela inicial, com o espaço dos menus reservado. */
+function Opening() {
+    const { w } = useSize();
+    const [ready, setReady] = useState(false);
+    return (
+        <main className="demo">
+            <BoardDemo className="tabuleiro" insets={w > 900 ? { top: 150, bottom: 30, left: w * 0.24, right: w * 0.22 } : { top: 60, bottom: 60 }} onReady={() => setReady(true)} style={{ opacity: ready ? 1 : 0, transition: 'opacity .6s' }} />
+            <header><h1>Tela inicial</h1><p>O tabuleiro joga sozinho</p></header>
+        </main>
+    );
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode>{query.has('inicial') ? <Opening /> : <Demo />}</StrictMode>);

@@ -29,12 +29,25 @@ export interface SceneState {
 
 export interface RemovalInfo { row: number; col: number; team: Team; x: number; y: number }
 
+/** Enquadramento de cinema: ângulos em graus, foco em casas a partir do centro. Zoom 1 mostra o tabuleiro inteiro. */
+export interface Shot { zoom: number; tilt: number; turn: number; x: number; z: number }
+
+/** Quem conduz a cena e a câmera na demonstração. */
+export interface Director { frame(seconds: number): Shot }
+
 export interface EngineOptions {
     vista: Vista;
     insets: Insets;
     reducedMotion: boolean;
-    onCell: (row: number, col: number) => void;
-    onRemoval: (info: RemovalInfo) => void;
+    /** Só enfeite: não recebe toque nem mouse, e a remoção não tem clarão. */
+    decorative?: boolean;
+    maxFps?: number;
+    maxRatio?: number;
+    onCell?: (row: number, col: number) => void;
+    onRemoval?: (info: RemovalInfo) => void;
+    /** A câmera saiu da posição inicial (true) ou voltou (false). */
+    onCameraMove?: (moved: boolean) => void;
+    onReady?: () => void;
     onFrame?: (ms: number, drawCalls: number) => void;
 }
 
@@ -51,6 +64,9 @@ const PX = 1 / 73.4;
 const TILT_3D = (33.9 * Math.PI) / 180;
 const MAX_ZOOM = 3;
 const TAP_SLOP = 10;
+const MOUSE_SLOP = 5;
+/** Quanto dá para arrastar além da borda, em partes do tabuleiro. Ele nunca sai da tela. */
+const PAN_SLACK = 0.25;
 
 type Key = readonly [number, number];
 
@@ -70,6 +86,9 @@ function track(t: number, keys: readonly Key[]): number {
 
 const FLASH: Key[] = [[0.08, 0], [0.10, 0.95], [0.18, 0.15], [0.22, 0.7], [0.40, 0]];
 const BOLT: Key[] = [[0.07, 0], [0.09, 1], [0.20, 1], [0.23, 0.2], [0.26, 1], [0.38, 0]];
+// Versão suave, sem piscadas, para a tela inicial.
+const SOFT_FLASH: Key[] = [[0.08, 0], [0.13, 0.14], [0.42, 0]];
+const SOFT_BOLT: Key[] = [[0.06, 0], [0.10, 1], [0.24, 1], [0.38, 0]];
 const SHAKE_X: Key[] = [[0.09, 0], [0.12, -16], [0.17, 15], [0.22, -11], [0.28, 9], [0.36, -4], [0.46, 0]];
 const SHAKE_Y: Key[] = [[0.09, 0], [0.12, 10], [0.17, -9], [0.22, -7], [0.28, 7], [0.36, 3], [0.46, 0]];
 const SHAKE_ROLL: Key[] = [[0.09, 0], [0.12, -0.012], [0.17, 0.012], [0.22, 0]];
@@ -147,6 +166,15 @@ export class BoardEngine {
     private ppu = 1;
     private zoom = 1;
     private readonly pan = new Vector2();
+    private goalZoom = 1;
+    private readonly goalPan = new Vector2();
+    private cameraMoved = false;
+    /** Metade do tabuleiro em pixels, com zoom 1. */
+    private readonly half = new Vector2(1, 1);
+    private director: Director | null = null;
+    private shot: Shot | null = null;
+    private paused = false;
+    private ready = false;
     private readonly center = new Vector2();
 
     private readonly pointers = new Map<number, { x: number; y: number; startX: number; startY: number }>();
@@ -154,9 +182,10 @@ export class BoardEngine {
 
     private frame = 0;
     private lastDraw = 0;
+    private lastStep = 0;
     private lastFull = false;
     private slow = 0;
-    private ratio = Math.min(window.devicePixelRatio || 1, 2);
+    private ratio: number;
 
     constructor(host: HTMLElement, options: EngineOptions) {
         this.host = host;
@@ -165,12 +194,13 @@ export class BoardEngine {
         this.insets = options.insets;
         this.view = this.viewFrom = options.vista === 'cima' ? 1 : 0;
 
+        this.ratio = Math.min(window.devicePixelRatio || 1, options.maxRatio ?? 2);
         this.renderer = new WebGLRenderer({ alpha: true, antialias: true, depth: false, powerPreference: 'high-performance' });
         this.renderer.outputColorSpace = LinearSRGBColorSpace;
         this.renderer.setPixelRatio(this.ratio);
         this.canvas = this.renderer.domElement;
         this.canvas.setAttribute('aria-hidden', 'true');
-        this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;-webkit-tap-highlight-color:transparent';
+        this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-tap-highlight-color:transparent;' + (options.decorative ? 'pointer-events:none' : 'touch-action:none');
         host.prepend(this.canvas);
 
         const small = Math.min(window.screen.width, window.screen.height) < 600;
@@ -282,7 +312,7 @@ export class BoardEngine {
 
         this.observer = new ResizeObserver(() => this.resize());
         this.observer.observe(host);
-        this.listen();
+        if (!options.decorative) this.listen();
         this.resize();
     }
 
@@ -367,7 +397,7 @@ export class BoardEngine {
     setVista(vista: Vista) {
         if (vista === this.vista) return;
         this.vista = vista;
-        this.resetZoom();
+        this.resetCamera();
         this.viewFrom = this.view;
         if (this.options.reducedMotion) this.view = vista === 'cima' ? 1 : 0;
         else this.viewAt = performance.now();
@@ -382,6 +412,30 @@ export class BoardEngine {
     setReducedMotion(value: boolean) {
         this.options.reducedMotion = value;
         this.invalidate();
+    }
+
+    setDirector(director: Director | null) {
+        this.director = director;
+        this.shot = null;
+        this.invalidate();
+    }
+
+    /** Para de desenhar enquanto o componente está fora da tela. */
+    setPaused(paused: boolean) {
+        this.paused = paused;
+        this.invalidate();
+    }
+
+    /** Volta suavemente à posição inicial. */
+    resetCamera() {
+        this.goalZoom = 1;
+        this.goalPan.set(0, 0);
+        this.cameraChanged(true);
+    }
+
+    /** Aproxima ou afasta pelo centro. */
+    zoomBy(ratio: number) {
+        this.zoomAt(this.center.x, this.center.y, ratio, true);
     }
 
     setFocus(cell: number) {
@@ -512,27 +566,41 @@ export class BoardEngine {
                 const other = others[0];
                 const before = Math.hypot(held.x - other.x, held.y - other.y);
                 const after = Math.hypot(point.x - other.x, point.y - other.y);
-                this.zoomAt((point.x + other.x) / 2, (point.y + other.y) / 2, before > 0 ? after / before : 1);
+                this.zoomAt((point.x + other.x) / 2, (point.y + other.y) / 2, before > 0 ? after / before : 1, false);
                 this.moveBy((point.x - held.x) / 2, (point.y - held.y) / 2);
             } else if (others.length === 0) {
-                if (Math.hypot(point.x - held.startX, point.y - held.startY) > TAP_SLOP) this.gesture = true;
-                if (this.gesture && this.zoom > 1) this.moveBy(point.x - held.x, point.y - held.y);
+                if (Math.hypot(point.x - held.startX, point.y - held.startY) > (event.pointerType === 'mouse' ? MOUSE_SLOP : TAP_SLOP)) {
+                    this.gesture = true;
+                    this.setHover(-1);
+                    this.canvas.style.cursor = 'grabbing';
+                }
+                if (this.gesture) this.moveBy(point.x - held.x, point.y - held.y);
             }
             held.x = point.x;
             held.y = point.y;
         });
         on('pointerup', event => {
-            if (!this.pointers.delete(event.pointerId) || this.gesture) return;
+            if (!this.pointers.delete(event.pointerId)) return;
+            // Quem arrastou ou ampliou não está jogando.
+            if (this.gesture) { this.canvas.style.cursor = ''; return; }
             const { x, y } = this.local(event);
             const cell = this.pick(x, y, event.pointerType !== 'mouse');
-            if (cell >= 0) this.options.onCell(Math.floor(cell / 10), cell % 10);
+            if (cell >= 0) this.options.onCell?.(Math.floor(cell / 10), cell % 10);
         });
         on('pointercancel', event => { this.pointers.delete(event.pointerId); });
         on('pointerleave', () => this.setHover(-1));
+        this.canvas.addEventListener('wheel', event => {
+            event.preventDefault();
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
+            const delta = Math.max(-240, Math.min(240, event.deltaY * unit));
+            const { x, y } = this.local(event);
+            // Com ctrlKey, é a pinça do touchpad, que manda valores bem menores.
+            this.zoomAt(x, y, Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0018)), true);
+        }, { passive: false });
         this.canvas.addEventListener('webglcontextrestored', () => this.invalidate());
     }
 
-    private local(event: PointerEvent) {
+    private local(event: MouseEvent) {
         const box = this.canvas.getBoundingClientRect();
         return { x: event.clientX - box.left, y: event.clientY - box.top };
     }
@@ -550,25 +618,59 @@ export class BoardEngine {
         this.tileExtra.needsUpdate = true;
     }
 
-    private resetZoom() {
-        this.zoom = 1;
-        this.pan.set(0, 0);
-    }
-
-    private zoomAt(x: number, y: number, ratio: number) {
-        const next = Math.min(MAX_ZOOM, Math.max(1, this.zoom * ratio));
-        const k = next / this.zoom;
-        this.pan.set(x - this.center.x - (x - this.center.x - this.pan.x) * k, y - this.center.y - (y - this.center.y - this.pan.y) * k);
-        this.zoom = next;
-        this.moveBy(0, 0);
+    private zoomAt(x: number, y: number, ratio: number, eased: boolean) {
+        const next = Math.min(MAX_ZOOM, Math.max(1, this.goalZoom * ratio));
+        const k = next / this.goalZoom;
+        // O ponto sob o cursor, ou entre os dedos, fica parado.
+        this.goalPan.x = x - this.center.x - (x - this.center.x - this.goalPan.x) * k;
+        this.goalPan.y = y - this.center.y - (y - this.center.y - this.goalPan.y) * k;
+        this.goalZoom = next;
+        this.cameraChanged(eased);
     }
 
     private moveBy(dx: number, dy: number) {
-        const limitX = (this.zoom - 1) * this.width / 2;
-        const limitY = (this.zoom - 1) * this.height / 2;
-        this.pan.x = Math.min(limitX, Math.max(-limitX, this.pan.x + dx));
-        this.pan.y = Math.min(limitY, Math.max(-limitY, this.pan.y + dy));
+        this.goalPan.x += dx;
+        this.goalPan.y += dy;
+        this.cameraChanged(false);
+    }
+
+    private cameraChanged(eased: boolean) {
+        const limitX = this.half.x * (this.goalZoom - 1 + PAN_SLACK);
+        const limitY = this.half.y * (this.goalZoom - 1 + PAN_SLACK);
+        let x = Math.min(limitX, Math.abs(this.goalPan.x));
+        let y = Math.min(limitY, Math.abs(this.goalPan.y));
+        if (this.vista === '3d' && x / limitX + y / limitY > 1) {
+            // Em 3D o tabuleiro é um losango na tela: o limite acompanha a borda dele,
+            // para o canto da área livre nunca ficar só com o fundo.
+            const along = ((limitX - x) * limitX + y * limitY) / (limitX * limitX + limitY * limitY);
+            const k = Math.min(1, Math.max(0, along));
+            x = limitX * (1 - k);
+            y = limitY * k;
+        }
+        this.goalPan.set(Math.sign(this.goalPan.x) * x, Math.sign(this.goalPan.y) * y);
+        if (!eased || this.options.reducedMotion) {
+            this.zoom = this.goalZoom;
+            this.pan.copy(this.goalPan);
+        }
+        const moved = this.goalZoom > 1.01 || this.goalPan.length() > 2;
+        if (moved !== this.cameraMoved) {
+            this.cameraMoved = moved;
+            this.options.onCameraMove?.(moved);
+        }
         this.invalidate();
+    }
+
+    /** Aproxima a câmera do destino. Devolve se ainda falta caminho. */
+    private easeCamera(seconds: number): boolean {
+        if (Math.abs(this.goalZoom - this.zoom) < 0.002 && this.goalPan.distanceTo(this.pan) < 0.3) {
+            this.zoom = this.goalZoom;
+            this.pan.copy(this.goalPan);
+            return false;
+        }
+        const k = 1 - Math.exp(-seconds * 13);
+        this.zoom += (this.goalZoom - this.zoom) * k;
+        this.pan.lerp(this.goalPan, k);
+        return true;
     }
 
     /** Casa sob o ponto. No toque, um erro pequeno vai para a casa válida mais próxima. */
@@ -615,18 +717,24 @@ export class BoardEngine {
         this.width = Math.max(1, this.host.clientWidth);
         this.height = Math.max(1, this.host.clientHeight);
         this.renderer.setSize(this.width, this.height, false);
-        this.moveBy(0, 0);
+        this.placeCamera(0, 0, 0);
+        this.cameraChanged(false);
         // Desenha já, para o quadro não piscar vazio ao mudar de tamanho.
         this.draw(performance.now());
     }
 
-    private placeCamera(shakeX: number, shakeY: number, roll: number) {
-        const tilt = TILT_3D + (Math.PI / 2 - TILT_3D) * this.view;
-        const turn = (Math.PI / 4) * (1 - this.view);
+    private aim(tilt: number, turn: number) {
         const cosTilt = Math.cos(tilt), sinTilt = Math.sin(tilt), cosTurn = Math.cos(turn), sinTurn = Math.sin(turn);
         this.toViewer.set(sinTurn * cosTilt, sinTilt, cosTurn * cosTilt);
         this.right.set(cosTurn, 0, -sinTurn);
         this.up.set(-sinTurn * sinTilt, cosTilt, -cosTurn * sinTilt);
+    }
+
+    private placeCamera(shakeX: number, shakeY: number, roll: number) {
+        let tilt = TILT_3D + (Math.PI / 2 - TILT_3D) * this.view;
+        let turn = (Math.PI / 4) * (1 - this.view);
+        this.aim(tilt, turn);
+        const cosTilt = Math.cos(tilt), sinTilt = Math.sin(tilt);
 
         const halfW = HALF * (Math.abs(this.right.x) + Math.abs(this.right.z));
         const halfV = HALF * (Math.abs(this.up.x) + Math.abs(this.up.z));
@@ -637,15 +745,28 @@ export class BoardEngine {
         const freeW = Math.max(40, this.width - left - right);
         const freeH = Math.max(40, this.height - top - bottom);
         this.center.set(left + freeW / 2, top + freeH / 2);
-        this.ppu = Math.min(freeW / (halfW * 2), freeH / (high - low)) * this.zoom;
+        const fit = Math.min(freeW / (halfW * 2), freeH / (high - low));
+        this.half.set(halfW * fit, (high - low) / 2 * fit);
+        this.ppu = fit * this.zoom;
+        let focusX = 0;
+        let focusY = (high + low) / 2;
+        const shot = this.shot;
+        if (shot) {
+            tilt = shot.tilt * Math.PI / 180;
+            turn = shot.turn * Math.PI / 180;
+            this.aim(tilt, turn);
+            this.ppu = fit * shot.zoom;
+            focusX = shot.x * this.right.x + shot.z * this.right.z;
+            focusY = shot.x * this.up.x + shot.z * this.up.z;
+        }
 
         const k = this.ppu * PX;
         const sx = this.center.x + this.pan.x + shakeX * k;
         const sy = this.center.y + this.pan.y + shakeY * k;
         const camera = this.camera;
-        camera.left = -sx / this.ppu;
+        camera.left = focusX - sx / this.ppu;
         camera.right = camera.left + this.width / this.ppu;
-        camera.top = ((high + low) / 2) + sy / this.ppu;
+        camera.top = focusY + sy / this.ppu;
         camera.bottom = camera.top - this.height / this.ppu;
         camera.updateProjectionMatrix();
         camera.position.copy(this.toViewer).multiplyScalar(60);
@@ -669,7 +790,7 @@ export class BoardEngine {
     private reportRemoval(cell: number, team: Team) {
         const row = Math.floor(cell / 10), col = cell % 10;
         const { x, y } = this.project(col - 4.5, 0, row - 4.5);
-        this.options.onRemoval({ row, col, team, x, y });
+        this.options.onRemoval?.({ row, col, team, x, y });
     }
 
     private animateRemoval(now: number) {
@@ -678,8 +799,9 @@ export class BoardEngine {
         const running = !!active && t < 1;
         if (!running) this.removal = null;
 
-        const flashAlpha = running ? track(t, FLASH) : 0;
-        const boltAlpha = running ? track(t, BOLT) : 0;
+        const soft = this.options.decorative;
+        const flashAlpha = running ? track(t, soft ? SOFT_FLASH : FLASH) : 0;
+        const boltAlpha = running ? track(t, soft ? SOFT_BOLT : BOLT) : 0;
         this.flash.visible = flashAlpha > 0.002;
         this.boltGlow.visible = boltAlpha > 0.002;
         this.bolt.forEach(mesh => { mesh.visible = boltAlpha > 0.002; });
@@ -776,12 +898,14 @@ export class BoardEngine {
     // ---------------------------------------------------------------- desenho: só quando algo muda
 
     private invalidate() {
-        if (!this.frame && !this.disposed) this.frame = requestAnimationFrame(this.tick);
+        if (!this.frame && !this.disposed && !this.paused) this.frame = requestAnimationFrame(this.tick);
     }
 
     private readonly tick = (now: number) => {
         this.frame = 0;
-        if (this.disposed) return;
+        if (this.disposed || this.paused) return;
+        const maxFps = this.options.maxFps;
+        if (maxFps && now - this.lastDraw < 1000 / maxFps - 4) { this.invalidate(); return; }
         const pulsing = !this.options.reducedMotion && this.valid.some(Boolean);
         const moving = this.viewAt >= 0 || !!this.removal || this.landingAt >= 0;
         // Só o pulso das casas: 30 quadros por segundo bastam e poupam a bateria.
@@ -791,13 +915,14 @@ export class BoardEngine {
         if (this.lastFull && busy) this.adapt(now - this.lastDraw);
         this.lastFull = busy;
         this.lastDraw = now;
+        if (!this.ready) { this.ready = true; this.options.onReady?.(); }
         if (busy || pulsing) this.invalidate();
     };
 
     /** Se o aparelho não acompanha, baixa a resolução em passos. */
     private adapt(ms: number) {
         if (ms > 200) return;
-        this.slow = ms > 26 ? this.slow + 1 : Math.max(0, this.slow - 1);
+        this.slow = ms > Math.max(26, 1400 / (this.options.maxFps ?? 60)) ? this.slow + 1 : Math.max(0, this.slow - 1);
         if (this.slow > 24 && this.ratio > 1) {
             this.slow = 0;
             this.ratio = Math.max(1, this.ratio - 0.5);
@@ -808,7 +933,11 @@ export class BoardEngine {
 
     private draw(now: number): boolean {
         const begin = performance.now();
-        let busy = false;
+        // Depois de uma pausa, a cena continua de onde parou.
+        const seconds = Math.min(0.05, Math.max(0, (now - this.lastStep) / 1000));
+        this.lastStep = now;
+        let busy = this.easeCamera(seconds);
+        if (this.director) { this.shot = this.director.frame(seconds); busy = true; }
         if (this.viewAt >= 0) {
             const t = clamp01((now - this.viewAt) / VIEW_MS);
             const goal = this.vista === 'cima' ? 1 : 0;
@@ -816,7 +945,8 @@ export class BoardEngine {
             if (t >= 1) this.viewAt = -1; else busy = true;
         }
         const t = this.removal ? (now - this.removal.start) / REMOVAL_MS : 1;
-        this.placeCamera(track(t, SHAKE_X), track(t, SHAKE_Y), track(t, SHAKE_ROLL));
+        const force = this.options.decorative ? 0.5 : 1;
+        this.placeCamera(track(t, SHAKE_X) * force, track(t, SHAKE_Y) * force, track(t, SHAKE_ROLL) * force);
         this.animateRemoval(now);
         busy = this.animateTowers(now) || busy || !!this.removal;
 

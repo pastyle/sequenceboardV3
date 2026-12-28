@@ -19,6 +19,10 @@ export interface Board3DProps {
     insets?: Insets;
     /** Avisa quando uma torre é removida, com o ponto da casa em pixels dentro do componente. */
     onRemoval?: (info: RemovalInfo) => void;
+    /** A cada valor novo, a câmera volta suavemente à posição inicial. */
+    resetCamera?: number;
+    /** A câmera saiu da posição inicial (true) ou voltou para ela (false). */
+    onCameraMove?: (moved: boolean) => void;
     /** Texto de cada casa para leitores de tela, caso precise de outro idioma. */
     describeCell?: (card: string, owner: Player['team'] | null, valid: ValidMove) => string;
     className?: string;
@@ -45,7 +49,7 @@ const PLAIN: React.CSSProperties = {
 
 export const Board3D: React.FC<Board3DProps> = ({
     board, currentPlayer, selectedCard, previewCard, lastMove, winningCells, onCellClick,
-    vista, insets, onRemoval, describeCell = describe, className, style, onFrame,
+    vista, insets, onRemoval, resetCamera, onCameraMove, describeCell = describe, className, style, onFrame,
 }) => {
     const host = useRef<HTMLDivElement>(null);
     const grid = useRef<HTMLDivElement>(null);
@@ -64,9 +68,9 @@ export const Board3D: React.FC<Board3DProps> = ({
     })), [board, card, team]);
 
     const { top, right, bottom, left } = insets ?? {};
-    const latest = useRef({ onCellClick, onRemoval, onFrame, vista: shownVista, insets: { top, right, bottom, left } });
+    const latest = useRef({ onCellClick, onRemoval, onCameraMove, onFrame, vista: shownVista, insets: { top, right, bottom, left } });
     useEffect(() => {
-        latest.current = { onCellClick, onRemoval, onFrame, vista: shownVista, insets: { top, right, bottom, left } };
+        latest.current = { onCellClick, onRemoval, onCameraMove, onFrame, vista: shownVista, insets: { top, right, bottom, left } };
     });
 
     useEffect(() => {
@@ -93,6 +97,7 @@ export const Board3D: React.FC<Board3DProps> = ({
                 reducedMotion: motion.matches,
                 onCell: (r, c) => latest.current.onCellClick(r, c),
                 onRemoval: info => latest.current.onRemoval?.(info),
+                onCameraMove: moved => latest.current.onCameraMove?.(moved),
                 onFrame: (ms, calls) => latest.current.onFrame?.(ms, calls),
             });
             motion.addEventListener('change', onMotion);
@@ -120,9 +125,13 @@ export const Board3D: React.FC<Board3DProps> = ({
     }, [engine, board, valid, winningCells, lastRow, lastCol, lastRemoved]);
 
     useEffect(() => { engine?.setVista(shownVista); }, [engine, shownVista]);
+    useEffect(() => { engine?.resetCamera(); }, [engine, resetCamera]);
     useEffect(() => { engine?.setInsets({ top, right, bottom, left }); }, [engine, top, right, bottom, left]);
 
     const onKeyDown = (event: React.KeyboardEvent) => {
+        const zoom = { '+': 1.25, '=': 1.25, '-': 0.8 }[event.key];
+        if (zoom) { engine?.zoomBy(zoom); return; }
+        if (event.key === '0') { engine?.resetCamera(); return; }
         const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[event.key];
         if (!step) return;
         event.preventDefault();
