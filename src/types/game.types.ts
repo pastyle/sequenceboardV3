@@ -12,6 +12,7 @@ export interface Player {
     connectionStatus?: 'online' | 'offline';
     isBot?: boolean;
     lastSeen?: number;
+    wins?: number; // Games won in this room
 }
 
 export interface CellPosition {

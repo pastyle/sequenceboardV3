@@ -29,7 +29,7 @@ export interface Move {
     position: Position;
     card: string;
     type: 'place' | 'remove';
-    timestamp: number;
+    timestamp?: number; // Absent in games saved before this field existed
     removedTeam?: number;
 }
 
@@ -50,12 +50,14 @@ export interface FirestoreGame {
     currentPlayerIndex: number;
     winner: string | null;
     lastMove?: Move;
-    winningCells?: any[];
     turnOrder?: string[];
-    winnerTeam?: string;
+    winnerTeam?: number | string;
     winningSequence?: Position[];
+    wins?: Record<string, number>; // Games won in this room by playerUid; survives rematches
 
     // Lobby
     isPrivate?: boolean;
-    password?: string;
+    password?: string; // Only in rooms created before passwords were hashed
+    passwordSalt?: string;
+    passwordHash?: string;
 }
