@@ -1,94 +1,96 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { fill, useLanguage } from '../../i18n';
 import type { FirestoreGame } from '../../types/firebase';
-import type { User } from 'firebase/auth';
-import { useLanguage } from '../../i18n';
+import { Icon } from '../../ui/Icon';
+import { TEAM_LOOK } from '../../ui/pieces';
+import { Scene, TopBar } from '../../ui/Scene';
+import { Slab, Tower } from '../../ui/Tower';
+import { seatedPlayers, seatTeams } from './seats';
 
 interface WaitingRoomProps {
     game: FirestoreGame;
-    currentUser: User | null;
+    currentUserUid?: string;
     onStartGame: () => void;
     onLeaveGame: () => void;
     loading?: boolean;
 }
 
-export const WaitingRoom: React.FC<WaitingRoomProps> = ({
-    game,
-    currentUser,
-    onStartGame,
-    onLeaveGame,
-    loading
-}) => {
-    const players = Object.values(game.players).sort((a, b) => {
-        if (a.isHost) return -1;
-        if (b.isHost) return 1;
-        return (a.name || '').localeCompare(b.name || '');
-    });
-    const { t } = useLanguage();
-    const isHost = game.players[currentUser?.uid || '']?.isHost;
-    // New Constraint: Can start with >= 2 players
-    const isReady = players.length >= 2;
+// Lugares na mesa, em unidades do desenho (900 x 600): torre em (x, y) e a etiqueta logo abaixo.
+const SPOTS = [{ x: 200, y: 280 }, { x: 450, y: 160 }, { x: 700, y: 280 }, { x: 450, y: 410 }];
+const ORDER: Record<number, number[]> = { 2: [0, 2], 3: [0, 2, 3], 4: [0, 1, 2, 3] };
 
-    const copyCode = () => {
-        navigator.clipboard.writeText(game.roomId);
+export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, onStartGame, onLeaveGame, loading }) => {
+    const { t } = useLanguage();
+    const [copied, setCopied] = useState(false);
+    const players = seatedPlayers(game);
+    const teams = seatTeams(game.maxPlayers);
+    const spots = ORDER[game.maxPlayers] ?? ORDER[4];
+    const missing = Math.max(0, game.maxPlayers - players.length);
+    const host = players.find(p => p.isHost);
+    const isHost = !!host && host.uid === currentUserUid;
+    const canStart = players.length >= 2;
+
+    const copy = () => {
+        navigator.clipboard.writeText(game.roomId).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        }).catch(() => undefined);
     };
 
+    const title = missing === 0 ? t.wait_title0 : missing === 1 ? t.wait_title1 : fill(t.wait_titleN, { n: missing });
+
     return (
-        <div className="min-h-screen flex flex-col items-center justify-center bg-bg-dark text-white p-4">
-            <div className="bg-white/5 p-8 rounded-2xl backdrop-blur-md w-full max-w-2xl border border-white/10">
-                <div className="text-center mb-8">
-                    <h2 className="text-sm uppercase tracking-widest text-white/50 mb-2">{t.waiting_roomCode}</h2>
-                    <button
-                        onClick={copyCode}
-                        className="text-6xl font-mono font-bold bg-white/10 px-6 py-2 rounded-xl hover:bg-white/20 transition-colors cursor-pointer active:scale-95"
-                        title="Click to Copy"
-                    >
-                        {game.roomId}
-                    </button>
-                    <p className="mt-4 text-xl">{t.lobby_playersCount} {players.length} / {game.maxPlayers}</p>
-                    {players.length < 2 && (
-                        <p className="text-yellow-400 mt-2 border-none outline-none ring-0">
-                            <span className="animate-pulse-custom">{t.lobby_waitingForOpponents}</span>
-                        </p>
-                    )}
+        <Scene>
+            <TopBar onBack={onLeaveGame} />
+            <main className="espera">
+                <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                    <h1 className="tt" style={{ fontSize: 'clamp(32px, 3.4vw, 46px)' }}>{title}</h1>
+                    <div className="pn campo" style={{ padding: '20px 22px 24px', gap: 14 }}>
+                        <span className="lb">{t.wait_code}</span>
+                        <span style={{ font: "italic 900 52px/1 'Exo 2', sans-serif", letterSpacing: '0.06em', color: '#FFD166' }}>{game.roomId}</span>
+                        <button type="button" className="bt" onClick={copy}><Icon name="copy" />{copied ? t.wait_copied : t.wait_copy}</button>
+                    </div>
+                </section>
+                <div>
+                    <div className="mesa-lugares">
+                        <svg aria-hidden="true" viewBox="0 0 900 600" style={{ display: 'block', width: '100%' }}>
+                            <ellipse cx="450" cy="370" rx="450" ry="230" fill="url(#glow)" />
+                            <Slab cx={450} cy={290} hw={410} hh={228} depth={46} />
+                            <path d="M450 85L818 290L450 495L82 290Z" fill="none" stroke="rgba(255,255,255,0.25)" />
+                            {spots.map((spot, i) => (
+                                <g key={i} transform={`translate(${SPOTS[spot].x} ${SPOTS[spot].y})`}>
+                                    {players[i]
+                                        ? <g opacity={players[i].status === 'online' ? 1 : 0.4}><Tower team={teams[i]} size={56} height={150} stroke={5} rising /></g>
+                                        : <path d="M0 -28L50 0L0 28L-50 0Z" fill="rgba(20,12,66,0.45)" stroke="#FFFFFF" strokeOpacity="0.7" strokeDasharray="5 6" />}
+                                </g>
+                            ))}
+                        </svg>
+                        {spots.map((spot, i) => {
+                            const player = players[i];
+                            const at = { left: `${SPOTS[spot].x / 9}%`, top: `${(SPOTS[spot].y + 42) / 6}%` };
+                            if (!player) return <div key={i} className="lugar lb" style={{ ...at, color: '#FFFFFF' }}>{t.wait_free}</div>;
+                            const status = player.status !== 'online' ? t.wait_offline : player.isHost ? t.wait_host : t.wait_ready;
+                            return (
+                                <div key={i} className="pn lugar" style={{ ...at, '--b': TEAM_LOOK[teams[i]].gradient } as React.CSSProperties}>
+                                    <div className="nome">{player.uid === currentUserUid ? t.wait_you : player.name}</div>
+                                    <div className="suave" style={{ fontSize: 15, lineHeight: 1.3 }}>{status}</div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, marginTop: 12, textAlign: 'center' }}>
+                        {isHost && (
+                            <button type="button" className="bt p g" onClick={onStartGame} disabled={!canStart || loading} style={{ minWidth: 'min(380px, 100%)' }}>
+                                <Icon name="play" />{loading ? t.wait_starting : fill(t.wait_start, { n: Math.max(2, players.length) })}
+                            </button>
+                        )}
+                        <span>
+                            {canStart ? `${t[`wait_mode${players.length}`]} ${t.wait_colors}` : t.wait_needTwo}
+                            {!isHost && host && ` ${fill(t.wait_forHost, { name: host.name })}`}
+                        </span>
+                    </div>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-                    {players.map((player) => (
-                        <div key={player.uid} className="bg-white/10 p-4 rounded-lg flex items-center gap-3">
-                            <div className={`w-3 h-3 rounded-full ${player.status === 'online' ? 'bg-green-500' : 'bg-gray-500'}`} />
-                            <div className="flex-1">
-                                <p className="font-bold text-lg">{player.name} {player.uid === currentUser?.uid && '(You)'}</p>
-                                {player.isHost && <span className="text-xs bg-yellow-500 text-black px-2 py-0.5 rounded font-bold">HOST</span>}
-                            </div>
-                        </div>
-                    ))}
-                    {/* Placeholders */}
-                    {Array.from({ length: game.maxPlayers - players.length }).map((_, i) => (
-                        <div key={`empty-${i}`} className="bg-white/5 p-4 rounded-lg flex items-center justify-center border border-dashed border-white/20 text-white/30">
-                            Waiting...
-                        </div>
-                    ))}
-                </div>
-
-                <div className="flex justify-between items-center pt-6 border-t border-white/10">
-                    <button
-                        onClick={onLeaveGame}
-                        className="text-red-400 hover:text-red-300 font-bold px-4 py-2"
-                    >
-                        {t.lobby_leaveRoom}
-                    </button>
-
-                    {isHost && (
-                        <button
-                            onClick={onStartGame}
-                            disabled={!isReady || loading}
-                            className="bg-green-600 hover:bg-green-500 text-white text-lg font-bold px-8 py-3 rounded-lg shadow-lg disabled:opacity-50 disabled:cursor-not-allowed transition-transform hover:scale-105"
-                        >
-                            {loading ? t.game_loading : t.lobby_startGame}
-                        </button>
-                    )}
-                </div>
-            </div>
-        </div>
+            </main>
+        </Scene>
     );
 };

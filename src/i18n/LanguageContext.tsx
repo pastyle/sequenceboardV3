@@ -14,7 +14,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // Try to get language from localStorage, default to 'pt-BR'
     const [language, setLanguageState] = useState<Language>(() => {
         const saved = localStorage.getItem('game_language');
-        return (saved === 'en-US' || saved === 'pt-BR') ? saved : 'pt-BR';
+        return saved && saved in translations ? (saved as Language) : 'pt-BR';
     });
 
     const setLanguage = (lang: Language) => {
