@@ -12,7 +12,8 @@ import { PlayerPanel } from '../ui/PlayerPanel';
 import { RemovalShow } from '../ui/RemovalShow';
 import { Scene, TopBar } from '../ui/Scene';
 import { pieceInfo, pieceName, TEAM_LOOK } from '../ui/pieces';
-import { teamWins, winsText } from '../ui/teams';
+import { winsText } from '../ui/teams';
+import type { TeamWins } from '../ui/teams';
 import { playSound } from '../ui/sound';
 import { useNow } from '../ui/useNow';
 import { useRemoval } from '../ui/useRemoval';
@@ -27,6 +28,7 @@ export interface MatchViewProps {
     isMyTurn: boolean;
     turnStartedAt?: number;
     lastMove?: Move;
+    teamWins?: TeamWins;
     canDiscard: boolean;
     notYourTurn: boolean;
     onPick: (index: number) => void;
@@ -38,7 +40,7 @@ export interface MatchViewProps {
 }
 
 export const MatchView: React.FC<MatchViewProps> = ({
-    roomId, state, localPlayer, isMyTurn, turnStartedAt, lastMove, canDiscard, notYourTurn,
+    roomId, state, localPlayer, isMyTurn, turnStartedAt, lastMove, teamWins, canDiscard, notYourTurn,
     onPick, onCell, onDiscard, onRestart, onRoom, onExit
 }) => {
     const { t } = useLanguage();
@@ -140,7 +142,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
     if (winner) {
         const mine = winner === myTeam;
         const members = membersOf(winner);
-        const wins = winsText(teamWins(members), t);
+        const wins = winsText((pairs ? teamWins?.[winner as 'red' | 'blue'] : members[0]?.wins) ?? 0, t);
         const team = t[`teamName_${winner}`];
         const partner = members.find(p => p.uid !== localPlayer?.uid);
         if (pairs) {
@@ -184,9 +186,9 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 <section className="pn times" aria-label={t.wait_wins}>
                     <h2>{t.wait_wins}</h2>
                     <div>
-                        <span><strong style={{ color: '#FF8FD6' }}>{teamWins(membersOf('red'))}</strong>{t.teamName_red}</span>
+                        <span><strong style={{ color: '#FF8FD6' }}>{teamWins?.red ?? 0}</strong>{t.teamName_red}</span>
                         <i aria-hidden="true" />
-                        <span><strong style={{ color: '#8CC6FF' }}>{teamWins(membersOf('blue'))}</strong>{t.teamName_blue}</span>
+                        <span><strong style={{ color: '#8CC6FF' }}>{teamWins?.blue ?? 0}</strong>{t.teamName_blue}</span>
                     </div>
                 </section>
             )}

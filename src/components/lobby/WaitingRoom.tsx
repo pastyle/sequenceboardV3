@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
+import { getPairs } from '../../game/engine';
 import { fill, useLanguage } from '../../i18n';
 import type { FirestoreGame, FirestorePlayer } from '../../types/firebase';
-import type { Team } from '../../types/game.types';
 import { Icon } from '../../ui/Icon';
 import { TEAM_LOOK } from '../../ui/pieces';
 import { Scene, TopBar } from '../../ui/Scene';
 import { Slab, Tower } from '../../ui/Tower';
-import { teamWins } from '../../ui/teams';
-import { seatedPlayers, tableSeats, teamsAreSet } from './seats';
+import { seatedPlayers, seatTeams } from './seats';
 
 interface WaitingRoomProps {
     game: FirestoreGame;
@@ -25,9 +24,10 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
     const { t } = useLanguage();
     const [copied, setCopied] = useState(false);
     const players = seatedPlayers(game);
-    const seats = tableSeats(players, game.maxPlayers);
-    const teamsSet = teamsAreSet(players, game.maxPlayers);
-    const pairs = game.maxPlayers === 4 && teamsSet;
+    // Em duplas, os parceiros ficam de frente (lugares 0 e 2, 1 e 3). Antes disso, as cores são só ilustrativas.
+    const pairs = getPairs(game);
+    const seated = pairs ? [pairs.red[0], pairs.blue[0], pairs.red[1], pairs.blue[1]] : players;
+    const seats = seatTeams(game.maxPlayers).map((team, i) => ({ team, player: seated[i] as FirestorePlayer | undefined }));
     const spots = ORDER[game.maxPlayers] ?? ORDER[4];
     const missing = Math.max(0, game.maxPlayers - players.length);
     const host = players.find(p => p.isHost);
@@ -36,9 +36,9 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
     const label = (p: FirestorePlayer) => (p.uid === currentUserUid ? t.wait_you : p.name);
     const wins = (p: FirestorePlayer) => game.wins?.[p.uid] ?? 0;
     const score = pairs
-        ? (['red', 'blue'] as Team[]).map(team => {
-            const duo = seats.filter(s => s.team === team).flatMap(s => s.player ?? []);
-            return { team, name: t[`teamName_${team}`], sub: fill(t.wait_and, { a: label(duo[0]), b: label(duo[1]) }), wins: teamWins(duo.map(p => ({ wins: wins(p) }))) };
+        ? (['red', 'blue'] as const).map(team => {
+            const duo = pairs[team];
+            return { team, name: t[`teamName_${team}`], sub: fill(t.wait_and, { a: label(duo[0]), b: label(duo[1]) }), wins: game.teamWins?.[team] ?? 0 };
         })
         : seats.flatMap(({ team, player }) => (player ? [{ team, name: label(player), sub: '', wins: wins(player) }] : []));
 
@@ -103,7 +103,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
                             </button>
                         )}
                         <span>
-                            {canStart ? `${pairs ? t.wait_facing : t[`wait_mode${players.length}`]}${teamsSet ? '' : ` ${t.wait_colors}`}` : t.wait_needTwo}
+                            {canStart ? `${pairs ? t.wait_facing : t[`wait_mode${players.length}`]}${pairs ? '' : ` ${t.wait_colors}`}` : t.wait_needTwo}
                             {!isHost && host && ` ${fill(t.wait_forHost, { name: host.name })}`}
                         </span>
                     </div>

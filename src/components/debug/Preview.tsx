@@ -52,6 +52,7 @@ const Preview: React.FC = () => {
     const [state, setState] = useState(() => initial(count, mode));
     const [lastMove, setLastMove] = useState<Move>();
     const [startedAt, setStartedAt] = useState(() => Date.now());
+    const [teamWins, setTeamWins] = useState({ red: 2, blue: 1 });
     const [refused, setRefused] = useState(false);
 
     const me = state.players[0];
@@ -75,6 +76,7 @@ const Preview: React.FC = () => {
             winner: win?.isWin ? player.team : null,
             winningCells: win?.isWin ? win.sequence : [],
         });
+        if (win?.isWin && player.team !== 'green') setTeamWins({ ...teamWins, [player.team]: teamWins[player.team] + 1 });
         setLastMove({ playerId: player.uid!, position: { r: row, c: col }, card, type: move.type, timestamp: Date.now(), ...(removed && { removedTeam: TEAM_NUMBER[removed] }) });
         setStartedAt(Date.now());
     };
@@ -93,8 +95,8 @@ const Preview: React.FC = () => {
 
     if (mode === 'espera') {
         const game = {
-            roomId: 'K7M2QX', status: 'waiting', maxPlayers: count, wins: Object.fromEntries(state.players.map(p => [p.uid, p.wins])),
-            players: Object.fromEntries(state.players.map(p => [p.uid, { ...p, status: 'online', team: TEAM_NUMBER[p.team] }])),
+            roomId: 'K7M2QX', status: 'waiting', maxPlayers: count, wins: Object.fromEntries(state.players.map(p => [p.uid, p.wins])), teamWins,
+            players: Object.fromEntries(state.players.map(p => [p.uid, { ...p, status: 'online', color: p.team }])),
         } as unknown as FirestoreGame;
         return <WaitingRoom game={game} currentUserUid="p0" onStartGame={() => undefined} onLeaveGame={() => { window.location.href = '/'; }} />;
     }
@@ -102,7 +104,7 @@ const Preview: React.FC = () => {
     return (
         <>
             <MatchView
-                roomId="PREVIA" state={state} localPlayer={me} isMyTurn={isMyTurn} turnStartedAt={startedAt} lastMove={lastMove}
+                roomId="PREVIA" state={state} localPlayer={me} isMyTurn={isMyTurn} turnStartedAt={startedAt} lastMove={lastMove} teamWins={teamWins}
                 canDiscard={isMyTurn && !hasAnyValidMove(me, state.board)} notYourTurn={refused}
                 onPick={i => {
                     if (!isMyTurn) { setRefused(true); setTimeout(() => setRefused(false), 2000); return; }

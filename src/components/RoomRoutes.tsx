@@ -102,7 +102,7 @@ const ConnectedGame: React.FC<{ code: string; uid: string }> = ({ code, uid }) =
         <>
             <MatchView
                 roomId={code} state={state} localPlayer={localPlayer} isMyTurn={isMyTurn}
-                turnStartedAt={game.turnStartedAt} lastMove={game.lastMove} canDiscard={canDiscard} notYourTurn={!!turnError}
+                turnStartedAt={game.turnStartedAt} lastMove={game.lastMove} teamWins={game.teamWins} canDiscard={canDiscard} notYourTurn={!!turnError}
                 onPick={handleCardClick} onCell={handleBoardClick} onDiscard={handleDiscard} onRestart={resetGame} onRoom={returnToLobby}
                 onExit={() => navigate('/')}
             />
