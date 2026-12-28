@@ -2,7 +2,7 @@ import type { Team } from '../types/game.types';
 
 // Tradução só de exibição: os códigos internos das cartas ("6♣", "J♠") não mudam.
 
-export type ShapeKey = 'shape_circle' | 'shape_square' | 'shape_triangle' | 'shape_hexagon';
+export type ShapeKey = 'shape_circle' | 'shape_square' | 'shape_shield' | 'shape_hexagon';
 
 export interface Shape {
     name: ShapeKey;
@@ -14,7 +14,7 @@ export interface Shape {
 const SHAPES: Record<string, Shape> = {
     '♣': { name: 'shape_circle', path: 'M-36 0A36 36 0 1 1 36 0A36 36 0 1 1 -36 0Z', color: '#5B74FF', floor: '#1A1C66' },
     '♦': { name: 'shape_square', path: 'M0 -46L46 0L0 46L-46 0Z', color: '#FF3DA6', floor: '#45125C' },
-    '♥': { name: 'shape_triangle', path: 'M0 -50L46 32L-46 32Z', color: '#FF9130', floor: '#46243F' },
+    '♥': { name: 'shape_shield', path: 'M-32 -38H32L41 -29V15L0 43L-41 15V-29Z', color: '#FF9130', floor: '#46243F' },
     '♠': { name: 'shape_hexagon', path: 'M-21 -37L21 -37L43 0L21 37L-21 37L-43 0Z', color: '#00E5FF', floor: '#0E3563' },
 };
 

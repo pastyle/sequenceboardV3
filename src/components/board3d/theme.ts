@@ -22,10 +22,10 @@ export const NUMBER_FAMILY = "'Poppins', 'Trebuchet MS', sans-serif";
 
 /** Mesmas medidas de ui/PieceFace.tsx, que desenha as peças da mão. Mude os dois juntos. */
 export const SHAPES: readonly ShapeStyle[] = [
-    { name: 'Círculo', color: '#5B74FF', path: 'M-40 0A40 40 0 1 1 40 0A40 40 0 1 1 -40 0Z', numberSize: 54, centerY: 0 },
-    { name: 'Quadrado', color: '#FF3DA6', path: 'M-38 -38H38V38H-38Z', numberSize: 56, centerY: 0 },
-    { name: 'Triângulo', color: '#FF9130', path: 'M0 -42L44 36H-44Z', numberSize: 40, centerY: 13 },
-    { name: 'Hexágono', color: '#00E5FF', path: 'M-22 -38H22L44 0L22 38H-22L-44 0Z', numberSize: 54, centerY: 0 },
+    { name: 'Círculo', color: '#5B74FF', path: 'M-40 0A40 40 0 1 1 40 0A40 40 0 1 1 -40 0Z', numberSize: 47, centerY: 0 },
+    { name: 'Quadrado', color: '#FF3DA6', path: 'M-38 -38H38V38H-38Z', numberSize: 48, centerY: 0 },
+    { name: 'Escudo', color: '#FF9130', path: 'M-32 -38H32L41 -29V15L0 43L-41 15V-29Z', numberSize: 47, centerY: -3 },
+    { name: 'Hexágono', color: '#00E5FF', path: 'M-22 -38H22L44 0L22 38H-22L-44 0Z', numberSize: 47, centerY: 0 },
 ];
 
 export const CORNER_PATH = 'M-20 -20H20V20H-20Z';
