@@ -1,10 +1,14 @@
-import { useEffect, useReducer, useCallback, useState } from 'react';
+import { useEffect, useReducer, useCallback, useRef, useState } from 'react';
 import type { GameState, BoardState, Team, Player, CellPosition } from '../types/game.types';
 import type { FirestoreGame } from '../types/firebase';
 import { createDeck } from '../game/deck';
 import { BOARD_MATRIX, CARDS_PER_PLAYER } from '../game/constants';
 import { isValidMove } from '../game/rules';
-import { checkWin } from '../game/sequence';
+import { toBoardState, teamFromNumber } from '../game/engine';
+import { planMonitorActions, type MonitorAction, type MonitorClock } from '../game/monitor';
+import * as gameService from '../services/game';
+import { steadyInterval } from '../utils/steady-interval';
+import { hasAnyValidMove } from '../utils/move-detection';
 
 const INITIAL_PLAYERS: Player[] = [
     { id: 1, name: 'Player 1', team: 'red', hand: [] },
@@ -136,41 +140,61 @@ function gameReducer(state: GameState, action: Action): GameState {
             const { game } = action;
 
             // Use turnOrder as top-level source of truth for player sequence
-            const playerUids = game.turnOrder || Object.keys(game.players).sort();
+            // Filter to only include UIDs that still have player data (handles disconnected/removed players)
+            const playerUids = (game.turnOrder || Object.keys(game.players).sort())
+                .filter(uid => game.players[uid]); // Critical: only process players that still exist
 
-            const newPlayers: Player[] = playerUids.map((uid, index) => {
-                const fsPlayer = game.players[uid];
-                return {
-                    id: index + 1,
-                    name: fsPlayer.name,
-                    team: (fsPlayer.color || (index % 2 === 0 ? 'red' : 'blue')) as Team,
-                    hand: fsPlayer.hand || [],
-                    uid: uid,
-                    isHost: fsPlayer.isHost,
-                    connectionStatus: fsPlayer.status
-                };
-            });
+            const newPlayers: Player[] = (playerUids
+                .map((uid, index) => {
+                    const fsPlayer = game.players[uid];
 
-            const newBoard = createInitialBoard();
-            game.board.forEach((row, r) => {
-                row.forEach((cell, c) => {
-                    const marker = cell as Team | '';
-                    if (marker) {
-                        newBoard[r][c].owner = marker;
+                    // Safety check: skip if player data is temporarily missing
+                    // (can happen during reconnections/bot deactivation)
+                    if (!fsPlayer || !fsPlayer.name) {
+                        console.warn(`[GAME STATE] Player ${uid} temporarily missing, skipping...`);
+                        return null;
                     }
-                });
-            });
 
-            const currentTurnIndex = playerUids.indexOf(game.currentTurn);
-            const teamColorMap: Record<number, Team> = { 1: 'red', 2: 'blue', 3: 'green' };
+                    return {
+                        id: index + 1,
+                        name: fsPlayer.name,
+                        team: (fsPlayer.color || (index % 2 === 0 ? 'red' : 'blue')) as Team,
+                        hand: fsPlayer.hand || [],
+                        uid: uid,
+                        isHost: fsPlayer.isHost,
+                        connectionStatus: fsPlayer.status,
+                        isBot: fsPlayer.isBot,
+                        lastSeen: fsPlayer.lastSeen,
+                        wins: game.wins?.[uid] ?? 0
+                    };
+                })
+                .filter(p => p !== null)) as Player[];
+
+            const newBoard = toBoardState(game.board);
+
+            // Find current player - with safety check
+            const currentTurnUid = game.currentTurn;
+            const currentPlayerIndex = newPlayers.findIndex(p => p.uid === currentTurnUid);
+
+            if (currentPlayerIndex === -1) {
+                console.warn(`[GAME STATE] Current turn player ${currentTurnUid} not found in players list`);
+                // Could happen if current player just disconnected - game will update on next snapshot
+            }
 
             return {
                 ...state,
                 players: newPlayers,
                 deck: game.deck,
                 board: newBoard,
-                currentPlayerIndex: currentTurnIndex !== -1 ? currentTurnIndex : 0,
-                winner: game.winnerTeam ? teamColorMap[game.winnerTeam] : null,
+                // A card picked in a previous turn must not stay selected (the bot may have played it)
+                selectedCardIndex: currentTurnUid === action.currentUserUid ? state.selectedCardIndex : -1,
+                currentPlayerIndex: currentPlayerIndex !== -1 ? currentPlayerIndex : 0,
+                winner: game.winnerTeam
+                    ? (typeof game.winnerTeam === 'number' ? teamFromNumber(game.winnerTeam) : game.winnerTeam as Team)
+                    : null,
+                winningCells: game.winningSequence
+                    ? game.winningSequence.map(cell => ({ row: cell.r, col: cell.c }))
+                    : []
             };
         }
 
@@ -179,53 +203,46 @@ function gameReducer(state: GameState, action: Action): GameState {
     }
 }
 
-// Timeout constants
-const OFFLINE_THRESHOLD_MS = 15000; // 15s without heartbeat -> offline
-const REMOVE_THRESHOLD_MS = 60000; // 60s without heartbeat -> remove
+const runMonitorAction = (roomId: string, action: MonitorAction): Promise<void> => {
+    switch (action.type) {
+        case 'offline': return gameService.setPlayerOffline(roomId, action.uid);
+        case 'remove': return gameService.removePlayer(roomId, action.uid);
+        case 'enableBot': return gameService.setPlayerBot(roomId, action.uid, true);
+        case 'disableBot': return gameService.setPlayerBot(roomId, action.uid, false);
+        case 'playTurn': return gameService.playTurnFor(roomId, action.uid, action.turnId);
+        case 'skipMissingTurn': return gameService.skipMissingTurn(roomId);
+        case 'promoteHost': return gameService.promoteNewHost(roomId);
+    }
+};
 
 export function useGameState(game?: FirestoreGame | null, currentUserUid?: string) {
     const [state, dispatch] = useReducer(gameReducer, null, createInitialState);
     const [turnError, setTurnError] = useState<string | null>(null);
 
-    // Monitor Players (Host Only)
+    // Every connected player keeps the game moving (presence, bots, idle turns, host),
+    // so it does not depend on the host being online.
+    const gameRef = useRef(game);
+    useEffect(() => { gameRef.current = game; }, [game]);
+    const roomId = game?.roomId;
+
     useEffect(() => {
-        if (!game || !currentUserUid) return;
+        if (!roomId || !currentUserUid) return;
+        const clock: MonitorClock = {};
+        const running = new Set<string>();
 
-        const myPlayer = game.players[currentUserUid];
-        if (!myPlayer?.isHost) return;
-
-        const intervalId = setInterval(() => {
-            const now = Date.now();
-            Object.values(game.players).forEach(async (player) => {
-                if (player.uid === currentUserUid) return; // Don't check self
-
-                // Skip if we don't have a lastSeen yet (recently joined)
-                if (!player.lastSeen) return;
-
-                const timeSinceLastSeen = now - player.lastSeen;
-
-                // 1. Mark offline if > 15s and currently online
-                if (timeSinceLastSeen > OFFLINE_THRESHOLD_MS && player.status === 'online') {
-                    // Import dynamically to avoid circular deps if needed, though useGameState is higher level usually
-                    try {
-                        const { setPlayerOffline } = await import('../services/game');
-                        await setPlayerOffline(game.roomId, player.uid);
-                    } catch (e) { console.error("Error setting offline", e) }
-                }
-
-                // 2. Remove if > 60s
-                if (timeSinceLastSeen > REMOVE_THRESHOLD_MS) {
-                    try {
-                        const { removePlayer } = await import('../services/game');
-                        await removePlayer(game.roomId, player.uid);
-                    } catch (e) { console.error("Error removing player", e) }
-                }
+        return steadyInterval(() => {
+            const current = gameRef.current;
+            if (!current || current.roomId !== roomId) return;
+            planMonitorActions(current, currentUserUid, Date.now(), clock).forEach((action) => {
+                const key = JSON.stringify(action);
+                if (running.has(key)) return;
+                running.add(key);
+                runMonitorAction(roomId, action)
+                    .catch(err => console.error(`[MONITOR] ${action.type} failed:`, err))
+                    .finally(() => running.delete(key));
             });
-        }, 5000);
-
-        return () => clearInterval(intervalId);
-
-    }, [game, currentUserUid]);
+        }, 1000);
+    }, [roomId, currentUserUid]);
 
     useEffect(() => {
         if (game && currentUserUid) {
@@ -251,7 +268,12 @@ export function useGameState(game?: FirestoreGame | null, currentUserUid?: strin
     }, [state.winner, isMyTurn]);
 
     const handleBoardClick = useCallback(async (row: number, col: number) => {
-        if (state.winner) return;
+        // Block if game is finished
+        if (game?.status === 'finished' || game?.winnerTeam || state.winner) {
+            console.log('[MOVE] Game already finished, move blocked');
+            return;
+        }
+
         if (!isMyTurn()) {
             setTurnError('NÃO É A SUA VEZ');
             setTimeout(() => setTurnError(null), 2000);
@@ -279,44 +301,9 @@ export function useGameState(game?: FirestoreGame | null, currentUserUid?: strin
 
         if (move.isValid && game && currentUserUid) {
             try {
-                const { makeMove } = await import('../services/game');
-
-                if (move.type === 'place') {
-                    const nextBoard = state.board.map(r => r.map(c => ({ ...c })));
-                    nextBoard[row][col].owner = currentPlayer.team;
-                    const winResult = checkWin(nextBoard, { row, col }, currentPlayer.team);
-
-                    const teamNumberMap: Record<Team, number> = { 'red': 1, 'blue': 2, 'green': 3 };
-
-                    await makeMove(
-                        game.roomId,
-                        currentUserUid,
-                        row,
-                        col,
-                        currentPlayer.team,
-                        selectedCard,
-                        'place',
-                        winResult.isWin ? teamNumberMap[currentPlayer.team] : undefined
-                    );
-
-                    if (winResult.isWin) {
-                        dispatch({ type: 'SET_WINNER', team: currentPlayer.team, sequence: winResult.sequence });
-                    }
-
-                } else if (move.type === 'remove') {
-                    await makeMove(
-                        game.roomId,
-                        currentUserUid,
-                        row,
-                        col,
-                        currentPlayer.team,
-                        selectedCard,
-                        'remove'
-                    );
-                }
-
+                // The service checks the move again and decides the win from the stored game
+                await gameService.makeMove(game.roomId, currentUserUid, row, col, selectedCard!);
                 dispatch({ type: 'SELECT_CARD', index: -1 });
-
             } catch (err) {
                 console.error('Failed to make move:', err);
             }
@@ -324,26 +311,56 @@ export function useGameState(game?: FirestoreGame | null, currentUserUid?: strin
     }, [state.winner, state.selectedCardIndex, state.players, state.board, state.currentPlayerIndex, isMyTurn, game, currentUserUid, dispatch]);
 
     const resetGame = useCallback(async () => {
-        if (game?.roomId) {
+        // Clear local UI state immediately (winning sequences, etc.)
+        dispatch({ type: 'RESET_GAME' });
+
+        if (roomId) {
             try {
-                const { startGame } = await import('../services/game');
-                await startGame(game.roomId);
+                await gameService.startGame(roomId);
             } catch (err) {
                 console.error('Failed to restart game:', err);
             }
         }
-    }, [game?.roomId]);
+    }, [roomId]);
 
     const setupWinScenario = useCallback(() => {
         dispatch({ type: 'SETUP_WIN_SCENARIO' });
     }, []);
 
+    // Handle discard action (when player has no valid moves)
+    const handleDiscard = useCallback(async () => {
+        if (!isMyTurn() || !roomId || !currentUserUid) return;
+
+        const localPlayer = state.players.find(p => p.uid === currentUserUid);
+        if (!localPlayer || state.selectedCardIndex < 0) {
+            console.log('[DISCARD] No card selected');
+            return;
+        }
+
+        const cardToDiscard = localPlayer.hand[state.selectedCardIndex];
+
+        try {
+            await gameService.discardCard(roomId, currentUserUid, cardToDiscard);
+            dispatch({ type: 'SELECT_CARD', index: -1 });
+        } catch (err) {
+            console.error('[DISCARD] Failed:', err);
+        }
+    }, [roomId, currentUserUid, state.selectedCardIndex, state.players, isMyTurn]);
+
+    // Check if player can discard (has no valid moves)
     const localPlayer = state.players.find(p => p.uid === currentUserUid);
+    let canDiscard = false;
+
+    if (isMyTurn() && localPlayer && game?.status === 'playing') {
+        canDiscard = !hasAnyValidMove(localPlayer, state.board);
+    }
 
     return {
         state,
         handleCardClick,
         handleBoardClick,
+        handleDiscard,
+        canDiscard,
         resetGame,
         setupWinScenario,
         turnError,

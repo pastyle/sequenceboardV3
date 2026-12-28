@@ -1,14 +1,17 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { FirestoreGame, GameStatus } from '../types/firebase';
 import {
     createGame as createGameService,
     joinGame as joinGameService,
+    returnToLobby as returnToLobbyService,
+    startGame as startGameService,
     leaveGame as leaveGameService,
     subscribeToGame,
     updateGameStatus as updateGameStatusService,
     updateHeartbeat,
     setPlayerOffline
 } from '../services/game';
+import { steadyInterval } from '../utils/steady-interval';
 import { useAuth } from './useAuth';
 
 export const useGameConnection = (initialRoomId: string | null = null) => {
@@ -17,55 +20,69 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
     const [error, setError] = useState<Error | null>(null);
     const [roomId, setRoomId] = useState<string | null>(initialRoomId);
     const { user } = useAuth();
+    const uid = user?.uid;
+    // Room whose first answer from Firebase already arrived
+    const [syncedRoom, setSyncedRoom] = useState<string | null>(null);
+
+    // Presence is only written while this player is really in the room. Writing it
+    // for anyone else would create a nameless "ghost" player in the database.
+    const inRoomRef = useRef(false);
+    const inRoom = !!uid && !!game && game.roomId === roomId && !!game.players[uid];
 
     // Heartbeat Loop & Disconnect Handler
     useEffect(() => {
-        if (!roomId || !user) return;
+        if (!roomId || !uid || !inRoom) return;
+
+        const beat = () => {
+            if (!inRoomRef.current) return;
+            updateHeartbeat(roomId, uid).catch(err => console.error('Heartbeat failed', err));
+        };
+        const goOffline = () => {
+            if (!inRoomRef.current) return;
+            setPlayerOffline(roomId, uid).catch(err => console.error('Failed to go offline', err));
+        };
 
         // 1. Send initial heartbeat
-        updateHeartbeat(roomId, user.uid);
+        beat();
 
-        // 2. Setup interval for every 5s
-        const intervalId = setInterval(() => {
-            updateHeartbeat(roomId, user.uid).catch(err => {
-                console.error("Heartbeat failed", err);
-            });
-        }, 5000);
+        // 2. Repeat every 5s, also in a background tab, and as soon as the tab is shown again
+        const stopBeating = steadyInterval(beat, 5000);
+        const onVisibilityChange = () => { if (!document.hidden) beat(); };
+        document.addEventListener('visibilitychange', onVisibilityChange);
 
         // 3. Handle tab close / refresh
-        const handleBeforeUnload = () => {
-            setPlayerOffline(roomId, user.uid);
-        };
-
-        window.addEventListener('beforeunload', handleBeforeUnload);
+        window.addEventListener('beforeunload', goOffline);
 
         return () => {
-            clearInterval(intervalId);
-            window.removeEventListener('beforeunload', handleBeforeUnload);
+            stopBeating();
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            window.removeEventListener('beforeunload', goOffline);
             // Also mark offline on unmount (e.g. navigation away)
-            setPlayerOffline(roomId, user.uid);
+            goOffline();
         };
-    }, [roomId, user]);
+    }, [roomId, uid, inRoom]);
 
-    // Subscribe to game updates when roomId changes
+    // Subscribe to game updates once signed in (the database may refuse anonymous readers)
     useEffect(() => {
-        if (!roomId) {
-            setGame(null);
-            return;
-        }
+        if (!roomId || !uid) return;
 
         const unsubscribe = subscribeToGame(roomId, (updatedGame) => {
+            inRoomRef.current = !!updatedGame?.players[uid];
             setGame(updatedGame);
+            setSyncedRoom(roomId);
+        }, (err) => {
+            setError(err);
+            setSyncedRoom(roomId);
         });
 
         return () => unsubscribe();
-    }, [roomId]);
+    }, [roomId, uid]);
 
-    const createGame = useCallback(async (userUid: string, userName: string, maxPlayers: number) => {
+    const createGame = useCallback(async (userUid: string, userName: string, maxPlayers: number, isPrivate: boolean, password?: string) => {
         setLoading(true);
         setError(null);
         try {
-            const newRoomId = await createGameService(userUid, userName, maxPlayers);
+            const newRoomId = await createGameService(userUid, userName, maxPlayers, isPrivate, password);
             setRoomId(newRoomId);
             localStorage.setItem('lastGameRoomId', newRoomId);
             localStorage.setItem('lastPlayerName', userName);
@@ -78,11 +95,11 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
         }
     }, []);
 
-    const joinGame = useCallback(async (code: string, userUid: string, userName: string) => {
+    const joinGame = useCallback(async (code: string, userUid: string, userName: string, password?: string) => {
         setLoading(true);
         setError(null);
         try {
-            await joinGameService(code, userUid, userName);
+            await joinGameService(code, userUid, userName, password);
             setRoomId(code);
             localStorage.setItem('lastGameRoomId', code);
             localStorage.setItem('lastPlayerName', userName);
@@ -96,6 +113,7 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
 
     const leaveGame = useCallback(async (code: string, userUid: string) => {
         setLoading(true);
+        inRoomRef.current = false; // No more presence writes from here on
         try {
             await leaveGameService(code, userUid);
             setRoomId(null);
@@ -121,9 +139,7 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
         if (!roomId) return;
         setLoading(true);
         try {
-            // dynamic import to avoid circular dependency if any, or just import it at top
-            const { startGame } = await import('../services/game');
-            await startGame(roomId);
+            await startGameService(roomId);
         } catch (err) {
             setError(err as Error);
             console.error("Failed to start game", err);
@@ -132,15 +148,27 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
         }
     }, [roomId]);
 
+    const returnToLobby = useCallback(async () => {
+        if (!roomId) return;
+        try {
+            await returnToLobbyService(roomId);
+        } catch (err) {
+            setError(err as Error);
+            console.error('Failed to return to the lobby', err);
+        }
+    }, [roomId]);
+
     return {
-        game,
-        loading,
+        game: roomId ? game : null,
+        // Until the first answer arrives, "no game" does not mean the room is gone
+        loading: loading || (!!roomId && syncedRoom !== roomId),
         error,
         roomId,
         createGame,
         joinGame,
         leaveGame,
         updateStatus,
-        startGame
+        startGame,
+        returnToLobby
     };
 };

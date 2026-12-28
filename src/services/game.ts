@@ -8,12 +8,55 @@ import {
     deleteField,
     query,
     where,
-    getDocs
+    getDocs,
+    limit,
+    deleteDoc,
+    runTransaction
 } from 'firebase/firestore';
-import { db } from '../lib/firebase/config';
+import { db, isEmulator } from '../lib/firebase/config';
 import type { FirestoreGame, GameStatus, FirestorePlayer } from '../types/firebase';
+import { ABANDONED_ROOM_MS } from '../game/config';
+import { calculateBotMove } from '../game/bot';
+import {
+    applyDiscard, applyMove, GameRuleError, isRealPlayer, nextTurnUid, pickNewHost, planPairs, planStart, teamFromNumber,
+    playerTeam, realPlayers, toBoardState, type TurnUpdate
+} from '../game/engine';
+import { checkPassword, hashPassword } from './password';
 
 const GAMES_COLLECTION = 'games';
+
+const gameDoc = (roomId: string) => doc(db, GAMES_COLLECTION, roomId);
+
+/**
+ * Reads the game and writes the result as one step. If someone else changes the
+ * game in between, Firestore runs `change` again with the fresh data.
+ */
+const updateGame = (
+    roomId: string,
+    change: (game: FirestoreGame) => object | null
+): Promise<void> =>
+    runTransaction(db, async (tx) => {
+        const ref = gameDoc(roomId);
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new Error('Game not found');
+        const updates = change(snap.data() as FirestoreGame);
+        if (updates) tx.update(ref, { ...updates });
+    });
+
+/** Prepares a stored game for the screens: 10x10 board, no nameless players, no password. */
+const toClientGame = (id: string, data: FirestoreGame): FirestoreGame => {
+    const game: FirestoreGame = {
+        ...data,
+        id,
+        players: realPlayers(data),
+        board: Array.isArray(data.board) ? flatToBoard(data.board as string[]) : [],
+        discardPile: data.discardPile || []
+    };
+    delete game.password;
+    delete game.passwordHash;
+    delete game.passwordSalt;
+    return game;
+};
 
 // Helper to generate a 6-character room code
 export const generateRoomCode = (): string => {
@@ -32,6 +75,40 @@ const isRoomCodeAvailable = async (code: string): Promise<boolean> => {
     return snapshot.empty;
 };
 
+// Check if a game exists by roomId
+export const gameExists = async (roomId: string): Promise<boolean> => {
+    try {
+        const gameRef = doc(db, GAMES_COLLECTION, roomId);
+        const gameSnap = await getDoc(gameRef);
+        return gameSnap.exists();
+    } catch (error) {
+        console.error('Error checking game existence:', error);
+        return false;
+    }
+};
+
+// Get basic room information (exists, isPrivate)
+export const getRoomInfo = async (roomId: string): Promise<{ exists: boolean; isPrivate: boolean }> => {
+    try {
+        const gameRef = doc(db, GAMES_COLLECTION, roomId);
+        const gameSnap = await getDoc(gameRef);
+
+        if (!gameSnap.exists()) {
+            return { exists: false, isPrivate: false };
+        }
+
+        const gameData = gameSnap.data() as FirestoreGame;
+        return {
+            exists: true,
+            isPrivate: gameData.isPrivate || false
+        };
+    } catch (error) {
+        console.error('Error getting room info:', error);
+        return { exists: false, isPrivate: false };
+    }
+};
+
+
 // Helper to convert 10x10 matrix to flat string array
 export const boardToFlat = (board: string[][]): string[] => {
     return board.flat();
@@ -46,24 +123,14 @@ const flatToBoard = (flat: string[]): string[][] => {
     return board;
 };
 
-// Helper to generate full deck
-const generateDeck = (): string[] => {
-    const suits = ['♠', '♣', '♥', '♦']; // Spades, Clubs, Hearts, Diamonds
-    const ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
-    let deck: string[] = [];
-    // Two full decks
-    for (let i = 0; i < 2; i++) {
-        for (const suit of suits) {
-            for (const rank of ranks) {
-                deck.push(rank + suit);
-            }
-        }
-    }
-    return deck;
-};
-
 // Start: createGame
-export const createGame = async (hostUid: string, hostName: string, maxPlayers: number = 2): Promise<string> => {
+export const createGame = async (
+    hostUid: string,
+    hostName: string,
+    maxPlayers: number = 2,
+    isPrivate: boolean = false,
+    password?: string
+): Promise<string> => {
     let roomId = generateRoomCode();
     let available = await isRoomCodeAvailable(roomId);
 
@@ -83,7 +150,7 @@ export const createGame = async (hostUid: string, hostName: string, maxPlayers: 
     };
 
     // Note: We store the board as a flat array in Firestore
-    const newGameData = {
+    const newGameData: Record<string, unknown> = {
         roomId: roomId,
         status: 'waiting',
         maxPlayers: maxPlayers,
@@ -94,7 +161,12 @@ export const createGame = async (hostUid: string, hostName: string, maxPlayers: 
         currentTurn: '',
         deck: [],
         createdAt: Date.now(),
+        isPrivate: isPrivate
     };
+
+    if (isPrivate && password) {
+        Object.assign(newGameData, await hashPassword(password));
+    }
 
     // We write to document with ID = roomId
     await setDoc(doc(db, GAMES_COLLECTION, roomId), newGameData);
@@ -102,238 +174,194 @@ export const createGame = async (hostUid: string, hostName: string, maxPlayers: 
     return roomId;
 };
 
-export const startGame = async (roomId: string): Promise<void> => {
-    const gameRef = doc(db, GAMES_COLLECTION, roomId);
-    const gameSnap = await getDoc(gameRef);
+export const startGame = (roomId: string): Promise<void> =>
+    updateGame(roomId, (game) => {
+        const start = planStart(game);
+        const updates: Record<string, unknown> = {
+            deck: start.deck,
+            discardPile: [],
+            status: 'playing',
+            turnOrder: start.turnOrder,
+            currentTurn: start.turnOrder[0],
+            turnStartedAt: Date.now(),
+            board: Array(100).fill(''),
+            winnerTeam: deleteField(),
+            winningSequence: deleteField(),
+            lastMove: deleteField()
+        };
+        if (start.newPairs) updates.teamWins = deleteField();
+        Object.entries(start.players).forEach(([uid, { team, color, hand }]) => {
+            updates[`players.${uid}.team`] = team;
+            updates[`players.${uid}.color`] = color;
+            updates[`players.${uid}.hand`] = hand;
+        });
+        return updates;
+    });
 
+/**
+ * After a game ends, takes everyone back to the waiting room of the same room.
+ * Teams and the win count stay. Seats of players who are gone are freed, so
+ * others can join before the next game.
+ */
+export const returnToLobby = (roomId: string): Promise<void> =>
+    updateGame(roomId, (game) => {
+        if (game.status !== 'finished') return null; // Someone else already did it
+        const updates: Record<string, unknown> = {
+            status: 'waiting',
+            board: Array(100).fill(''),
+            deck: [],
+            discardPile: [],
+            currentTurn: '',
+            turnOrder: deleteField(),
+            winnerTeam: deleteField(),
+            winningSequence: deleteField(),
+            lastMove: deleteField()
+        };
+        const players = { ...game.players };
+        Object.entries(game.players).forEach(([uid, player]) => {
+            if (!isRealPlayer(player) || (player.isBot && player.status === 'offline')) {
+                delete players[uid];
+                updates[`players.${uid}`] = deleteField();
+            } else {
+                updates[`players.${uid}.hand`] = deleteField();
+            }
+        });
+        const newHost = pickNewHost({ ...game, players });
+        if (newHost) updates[`players.${newHost}.isHost`] = true;
+        return updates;
+    });
+
+export const joinGame = async (roomId: string, playerUid: string, playerName: string, password?: string): Promise<void> => {
+    const gameSnap = await getDoc(gameDoc(roomId));
     if (!gameSnap.exists()) throw new Error('Game not found');
 
-    const gameData = gameSnap.data() as FirestoreGame;
-    const playerUids = Object.keys(gameData.players);
-    const playerCount = playerUids.length;
+    // Checked outside the transaction because it is slow on purpose; it never changes for a room
+    const room = gameSnap.data() as FirestoreGame;
+    const passwordOk = !room.isPrivate
+        || isRealPlayer(room.players[playerUid])
+        || await checkPassword(password, room);
 
-    if (playerCount < 2 || playerCount > 4) {
-        throw new Error(`Invalid player count: ${playerCount}`);
-    }
+    await updateGame(roomId, (game) => {
+        // Already in the game: this is a reconnection
+        if (isRealPlayer(game.players[playerUid])) {
+            return {
+                [`players.${playerUid}.status`]: 'online',
+                [`players.${playerUid}.lastSeen`]: Date.now()
+            };
+        }
+        if (game.status !== 'waiting') throw new Error('Game is defined as already playing or finished');
+        if (Object.keys(realPlayers(game)).length >= (game.maxPlayers || 4)) throw new Error('Room is full');
+        if (!passwordOk) throw new Error('Invalid Password');
 
-    // Shuffle Deck
-    let deck = generateDeck();
-    // Fisher-Yates shuffle
-    for (let i = deck.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [deck[i], deck[j]] = [deck[j], deck[i]];
-    }
+        const newPlayer: FirestorePlayer = {
+            uid: playerUid,
+            name: playerName,
+            isHost: false,
+            status: 'online',
+            lastSeen: Date.now()
+        };
+        return { [`players.${playerUid}`]: newPlayer };
+    });
 
-    // Determine hand size
-    // 2 players: 7 cards
-    // 3 players: 6 cards (standard rules usually say 6 for 3 players? User said 7 for 2-3, but 6 for 4. I will follow user req: 7 for 2-3, 6 for 4)
-    const handSize = playerCount <= 3 ? 7 : 6;
+    // startGame does this too, so a failure here must not undo the join
+    await assignPairs(roomId).catch(err => console.error('Failed to assign teams', err));
+};
 
-    // Assign Teams & Deal Cards
-    const updates: any = {};
-
-    // Determine Turn Order based on alternation
-    let turnOrder: string[] = [];
-    if (playerCount === 4) {
-        // We want T1, T2, T1, T2
-        const redTeam: string[] = [];
-        const blueTeam: string[] = [];
-
-        playerUids.forEach((uid, index) => {
-            if (index % 2 === 0) redTeam.push(uid);
-            else blueTeam.push(uid);
+/** Sets the teams as soon as the fourth player is in the waiting room. */
+const assignPairs = (roomId: string): Promise<void> =>
+    updateGame(roomId, (game) => {
+        const pairs = game.status === 'waiting' ? planPairs(game) : null;
+        if (!pairs) return null;
+        const updates: Record<string, unknown> = pairs.redrawn ? { teamWins: deleteField() } : {};
+        Object.entries(pairs.teams).forEach(([uid, team]) => {
+            if (game.players[uid].team === team && game.players[uid].color) return;
+            updates[`players.${uid}.team`] = team;
+            updates[`players.${uid}.color`] = teamFromNumber(team);
         });
+        return Object.keys(updates).length > 0 ? updates : null;
+    });
 
-        // P1(R), P2(B), P3(R), P4(B)
-        turnOrder = [redTeam[0], blueTeam[0], redTeam[1], blueTeam[1]];
-    } else {
-        // For 2 or 3 players, order of joining is fine
-        turnOrder = [...playerUids];
-    }
+/**
+ * Leaves the room. During a game the seat stays and a bot plays it, so the
+ * others can finish; the player can still come back with the room code.
+ */
+export const leaveGame = (roomId: string, playerUid: string): Promise<void> =>
+    updateGame(roomId, (game) => {
+        const player = game.players[playerUid];
+        if (!player) return null;
 
-    turnOrder.forEach((uid, index) => {
-        // 0-indexed index in turnOrder
-        let team = 0;
-
-        if (playerCount === 2) {
-            // P1 -> Red(1), P2 -> Blue(2)
-            team = index === 0 ? 1 : 2;
-        } else if (playerCount === 3) {
-            // P1 -> Red(1), P2 -> Blue(2), P3 -> Green(3)
-            team = index + 1;
-        } else if (playerCount === 4) {
-            // Alternation: R, B, R, B
-            team = (index % 2) + 1;
+        const players = { ...game.players };
+        const updates: Record<string, unknown> = {};
+        if (game.status === 'playing' && isRealPlayer(player)) {
+            players[playerUid] = { ...player, status: 'offline', isBot: true };
+            updates[`players.${playerUid}.status`] = 'offline';
+            updates[`players.${playerUid}.isBot`] = true;
+        } else {
+            delete players[playerUid];
+            updates[`players.${playerUid}`] = deleteField();
         }
 
-        // Deal cards
-        const hand = deck.splice(0, handSize);
-
-        updates[`players.${uid}.team`] = team;
-        updates[`players.${uid}.hand`] = hand;
-        updates[`players.${uid}.color`] = team === 1 ? 'red' : (team === 2 ? 'blue' : 'green');
+        const newHost = pickNewHost({ ...game, players });
+        if (newHost) {
+            updates[`players.${newHost}.isHost`] = true;
+            if (players[playerUid]?.isHost) updates[`players.${playerUid}.isHost`] = false;
+        }
+        return updates;
     });
-
-    updates['deck'] = deck;
-    updates['status'] = 'playing';
-    updates['turnOrder'] = turnOrder;
-    updates['currentTurn'] = turnOrder[0];
-    updates['board'] = Array(100).fill('');
-    updates['winnerTeam'] = deleteField();
-
-    await updateDoc(gameRef, updates);
-};
-
-export const joinGame = async (roomId: string, playerUid: string, playerName: string): Promise<void> => {
-    const gameRef = doc(db, GAMES_COLLECTION, roomId);
-    const gameSnap = await getDoc(gameRef);
-
-    if (!gameSnap.exists()) {
-        throw new Error('Game not found');
-    }
-
-    // We only read status/players here, so exact board shape doesn't matter for this check
-    // But for type safety, let's treat it as any or partial
-    const gameData = gameSnap.data();
-
-    // Debugging Login
-    console.log("Attempting Join/Reconnect:", {
-        roomId,
-        myUid: playerUid,
-        gameStatus: gameData.status,
-        existingPlayers: Object.keys(gameData.players)
-    });
-
-    // 1. Check if player is ALREADY in the game (Reconnect)
-    if (gameData.players[playerUid]) {
-        console.log("Reconnect Successful for UID:", playerUid);
-        // Player already in game, update status if needed
-        await updateDoc(gameRef, {
-            [`players.${playerUid}.status`]: 'online',
-            [`players.${playerUid}.lastSeen`]: Date.now()
-        });
-        return;
-    }
-
-    // 2. If new player, game must be 'waiting'
-    if (gameData.status !== 'waiting') {
-        throw new Error('Game is defined as already playing or finished');
-    }
-
-    // Add new player
-    const newPlayer: FirestorePlayer = {
-        uid: playerUid,
-        name: playerName,
-        isHost: false,
-        status: 'online',
-        lastSeen: Date.now(),
-    };
-
-    await updateDoc(gameRef, {
-        [`players.${playerUid}`]: newPlayer
-    });
-};
-
-export const leaveGame = async (roomId: string, playerUid: string): Promise<void> => {
-    const gameRef = doc(db, GAMES_COLLECTION, roomId);
-
-    await updateDoc(gameRef, {
-        [`players.${playerUid}`]: deleteField()
-    });
-};
 
 export const updateGameStatus = async (roomId: string, status: GameStatus): Promise<void> => {
     const gameRef = doc(db, GAMES_COLLECTION, roomId);
     await updateDoc(gameRef, { status });
 };
 
-export const makeMove = async (
-    roomId: string,
-    playerUid: string,
-    row: number,
-    col: number,
-    team: string,
-    cardUsed: string,
-    moveType: 'place' | 'remove',
-    winnerTeam?: number
-): Promise<void> => {
-    const gameRef = doc(db, GAMES_COLLECTION, roomId);
-    const gameSnap = await getDoc(gameRef);
+const turnFields = (playerUid: string, { hand, ...turn }: TurnUpdate) => ({
+    ...turn,
+    [`players.${playerUid}.hand`]: hand
+});
 
-    if (!gameSnap.exists()) throw new Error('Game not found');
+/** Plays a card. The rules, the turn and the win are all checked against the stored game. */
+export const makeMove = (roomId: string, playerUid: string, row: number, col: number, card: string): Promise<void> =>
+    updateGame(roomId, (game) =>
+        turnFields(playerUid, applyMove(game, playerUid, { row, col, card }, Date.now())));
 
-    const gameData = gameSnap.data() as FirestoreGame;
-
-    // Convert board to flat for update
-    const flatBoard = boardToFlat(gameData.board);
-    const flatIndex = row * 10 + col;
-
-    // Update board cell
-    if (moveType === 'place') {
-        flatBoard[flatIndex] = team; // Store team color as marker
-    } else {
-        flatBoard[flatIndex] = ''; // Remove marker
+/**
+ * Plays the turn of a bot or idle player. Every connected browser may try this at
+ * once: `turnId` (the turnStartedAt they saw) lets only the first one through.
+ */
+export const playTurnFor = async (roomId: string, playerUid: string, turnId?: number): Promise<void> => {
+    try {
+        await updateGame(roomId, (game) => {
+            const player = game.players[playerUid];
+            const hand = player?.hand || [];
+            const board = toBoardState(game.board);
+            const move = player && calculateBotMove(board, { team: playerTeam(player), hand });
+            return turnFields(playerUid, move
+                ? applyMove(game, playerUid, move, Date.now(), turnId)
+                : applyDiscard(game, playerUid, hand[0], Date.now(), turnId));
+        });
+    } catch (err) {
+        if (!(err instanceof GameRuleError)) throw err; // Someone else already played this turn
     }
-
-    // Get player's hand and remove used card
-    const playerHand = [...(gameData.players[playerUid].hand || [])];
-    const cardIndex = playerHand.indexOf(cardUsed);
-    if (cardIndex > -1) {
-        playerHand.splice(cardIndex, 1);
-    }
-
-    // Draw new card from deck
-    const newDeck = [...gameData.deck];
-    if (newDeck.length > 0) {
-        playerHand.push(newDeck.pop()!);
-    }
-
-    // Get next player from turnOrder
-    const turnOrder = gameData.turnOrder || Object.keys(gameData.players).sort();
-    const currentIndex = turnOrder.indexOf(playerUid);
-    const nextIndex = (currentIndex + 1) % turnOrder.length;
-    const nextPlayerUid = turnOrder[nextIndex];
-
-    const updates: any = {
-        board: flatBoard,
-        deck: newDeck,
-        [`players.${playerUid}.hand`]: playerHand,
-        currentTurn: nextPlayerUid,
-        lastMove: {
-            playerId: playerUid,
-            card: cardUsed,
-            position: { r: row, c: col }
-        }
-    };
-
-    if (winnerTeam) {
-        updates.winnerTeam = winnerTeam;
-        updates.status = 'finished';
-    }
-
-    // Update Firestore
-    await updateDoc(gameRef, updates);
 };
 
-export const subscribeToGame = (roomId: string, callback: (game: FirestoreGame | null) => void) => {
-    return onSnapshot(doc(db, GAMES_COLLECTION, roomId), (doc) => {
-        if (doc.exists()) {
-            const data = doc.data();
-            // Convert flat board to 2D
-            const board = Array.isArray(data.board) ? flatToBoard(data.board) : [];
-
-            const game: FirestoreGame = {
-                id: doc.id,
-                ...data,
-                board: board
-            } as FirestoreGame;
-
-            callback(game);
-        } else {
-            callback(null);
-        }
+/** Moves on when the turn belongs to someone who is no longer in the game. */
+export const skipMissingTurn = (roomId: string): Promise<void> =>
+    updateGame(roomId, (game) => {
+        if (game.status !== 'playing' || (game.currentTurn && isRealPlayer(game.players[game.currentTurn]))) return null;
+        return { currentTurn: nextTurnUid(game, game.currentTurn), turnStartedAt: Date.now() };
     });
-};
+
+export const subscribeToGame = (
+    roomId: string,
+    callback: (game: FirestoreGame | null) => void,
+    onError?: (error: Error) => void
+) =>
+    onSnapshot(gameDoc(roomId), (snap) => {
+        callback(snap.exists() ? toClientGame(snap.id, snap.data() as FirestoreGame) : null);
+    }, (error) => {
+        console.error('Game subscription failed:', error);
+        onError?.(error);
+    });
 
 export const updateHeartbeat = async (roomId: string, playerUid: string): Promise<void> => {
     // We use a light update just for the timestamp
@@ -358,5 +386,70 @@ export const removePlayer = async (roomId: string, playerUid: string): Promise<v
     });
 };
 
+export const setPlayerBot = async (roomId: string, playerUid: string, isBot: boolean): Promise<void> => {
+    const gameRef = doc(db, GAMES_COLLECTION, roomId);
+    await updateDoc(gameRef, {
+        [`players.${playerUid}.isBot`]: isBot
+    });
+};
 
+export const discardCard = (roomId: string, playerUid: string, cardToDiscard: string): Promise<void> =>
+    updateGame(roomId, (game) =>
+        turnFields(playerUid, applyDiscard(game, playerUid, cardToDiscard, Date.now())));
 
+/** Gives the room a host again when the current one is gone. */
+export const promoteNewHost = (roomId: string): Promise<void> =>
+    updateGame(roomId, (game) => {
+        const newHost = pickNewHost(game);
+        if (!newHost) return null;
+        const updates: Record<string, unknown> = { [`players.${newHost}.isHost`]: true };
+        Object.entries(realPlayers(game)).forEach(([uid, player]) => {
+            if (player.isHost) updates[`players.${uid}.isHost`] = false;
+        });
+        return updates;
+    });
+
+export const listActiveGames = (callback: (games: FirestoreGame[]) => void) => {
+    // Note: Removed orderBy('createdAt', 'desc') to avoid requiring a composite index in Firestore.
+    // We sort client-side instead.
+    const q = query(
+        collection(db, GAMES_COLLECTION),
+        where('status', '==', 'waiting'),
+        limit(20)
+    );
+
+    return onSnapshot(q, (snapshot) => {
+        const games: FirestoreGame[] = [];
+        const now = Date.now();
+
+        snapshot.forEach((docSnap) => {
+            const data = docSnap.data() as FirestoreGame;
+
+            // Rooms nobody has been in for a while are deleted by whoever opens the lobby
+            const players = Object.values(realPlayers(data));
+            const lastSeen = Math.max(0, ...players.map(p => p.lastSeen || 0));
+            if (now - Math.max(lastSeen, data.createdAt || 0) > ABANDONED_ROOM_MS) {
+                deleteDoc(docSnap.ref).catch(console.error);
+                return;
+            }
+            if (players.length === 0) return;
+
+            // The list only needs room details, so cards never reach the screens from here
+            games.push({ ...toClientGame(docSnap.id, data), deck: [], discardPile: [] });
+        });
+
+        // Client-side sort: Newest first
+        games.sort((a, b) => b.createdAt - a.createdAt);
+
+        callback(games);
+    });
+};
+
+// Emulator only: against the real project this would delete everyone's games
+export const deleteAllGames = async () => {
+    if (!isEmulator) throw new Error('deleteAllGames only runs against the emulator');
+    const q = query(collection(db, GAMES_COLLECTION));
+    const snapshot = await getDocs(q);
+    const deletePromises = snapshot.docs.map(doc => deleteDoc(doc.ref));
+    await Promise.all(deletePromises);
+};

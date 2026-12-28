@@ -9,9 +9,9 @@ export function checkWin(boardState: BoardState, lastMove: { row: number, col: n
         [1, -1]  // Diagonal /
     ];
 
-    for (let [dr, dc] of directions) {
+    for (const [dr, dc] of directions) {
         let count = 1; // Start with placed piece
-        let sequenceCells: CellPosition[] = [{ row, col }];
+        const sequenceCells: CellPosition[] = [{ row, col }];
 
         // Check Forward
         for (let i = 1; i < 5; i++) {
@@ -38,7 +38,6 @@ export function checkWin(boardState: BoardState, lastMove: { row: number, col: n
         }
 
         if (count >= 5) {
-            console.log("WIN DETECTED", { team, directions: [dr, dc], sequence: sequenceCells });
             return { isWin: true, sequence: sequenceCells };
         }
     }
@@ -58,8 +57,12 @@ function isTeamOrCorner(r: number, c: number, team: Team, boardState: BoardState
     const cell = boardState[r][c];
     if (!cell) return false; // Should not happen with valid bounds
 
-    // Corners count for everyone
-    if (isCorner) return true;
+    // CRITICAL FIX: Corners only count if they have a piece placed
+    // Empty corners are NOT wild for sequences
+    if (isCorner) {
+        // Corner must have a piece from the team to count
+        return cell.owner === team;
+    }
 
     // Must match team exactly
     return cell.owner === team;

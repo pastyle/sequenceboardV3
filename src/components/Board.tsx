@@ -7,12 +7,14 @@ interface BoardProps {
     board: BoardState;
     currentPlayer: Player;
     selectedCard: string | null;
+    previewCard?: string | null;
+    lastMove?: { position: { r: number; c: number } };
     winningCells: CellPosition[]; // Cells to highlight as win
     onCellClick: (row: number, col: number) => void;
 }
 
 export const Board: React.FC<BoardProps> = ({
-    board, currentPlayer, selectedCard, winningCells, onCellClick
+    board, currentPlayer, selectedCard, previewCard, lastMove, winningCells, onCellClick
 }) => {
 
     const isWinningPos = (r: number, c: number) => {
@@ -28,13 +30,21 @@ export const Board: React.FC<BoardProps> = ({
                         let isValidTarget = false;
                         let isValidRemove = false;
 
-                        if (selectedCard) {
-                            const move = isValidMove(selectedCard, rowIndex, colIndex, board, currentPlayer.team);
-                            if (move.isValid) {
-                                if (move.type === 'place') isValidTarget = true;
-                                if (move.type === 'remove') isValidRemove = true;
+                        if (selectedCard || previewCard) {
+                            const cardToCheck = selectedCard || previewCard;
+                            // Only check validity if we have a card to check
+                            if (cardToCheck) {
+                                const move = isValidMove(cardToCheck, rowIndex, colIndex, board, currentPlayer.team);
+                                if (move.isValid) {
+                                    if (move.type === 'place') isValidTarget = true;
+                                    if (move.type === 'remove') isValidRemove = true;
+                                }
                             }
                         }
+
+                        // Label Logic: Show Card Value (e.g. 6♥) unless it's a Joker (corners)
+                        const isJoker = cell.card === 'Joker';
+                        const cellLabel = isJoker ? '' : cell.card;
 
                         return (
                             <BoardCell
@@ -42,11 +52,14 @@ export const Board: React.FC<BoardProps> = ({
                                 row={rowIndex}
                                 col={colIndex}
                                 card={cell.card}
+                                label={cellLabel}
                                 owner={cell.owner}
                                 isLocked={cell.isLocked}
                                 isWinningCell={isWinningPos(rowIndex, colIndex)}
                                 isValidTarget={isValidTarget}
                                 isValidRemove={isValidRemove}
+                                isLastMove={lastMove?.position?.r === rowIndex && lastMove?.position?.c === colIndex}
+                                lastMoveType={lastMove?.position?.r === rowIndex && lastMove?.position?.c === colIndex ? (lastMove as any)?.type : undefined}
                                 onClick={() => onCellClick(rowIndex, colIndex)}
                             />
                         );

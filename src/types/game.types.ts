@@ -10,6 +10,9 @@ export interface Player {
     uid?: string;
     isHost?: boolean;
     connectionStatus?: 'online' | 'offline';
+    isBot?: boolean;
+    lastSeen?: number;
+    wins?: number; // Games won in this room with 2 or 3 players; see teamWins for pairs
 }
 
 export interface CellPosition {

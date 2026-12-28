@@ -1,42 +1,65 @@
 export type GameStatus = 'waiting' | 'playing' | 'finished';
-export type PlayerColor = 'red' | 'blue' | 'green';
 
-// 10x10 matrix of card IDs (or whatever represents a card on the board)
-// Assuming string for now (e.g., 'JC', '2H', etc.)
-export type BoardMatrix = string[][];
+export interface Position {
+    r: number;
+    c: number;
+}
+
+export interface Card {
+    suit: string;
+    rank: string;
+    twoEyed: boolean;
+    oneEyed: boolean;
+}
 
 export interface FirestorePlayer {
     uid: string;
-    name: string; // "Player 1", "Guest", etc.
-    color?: PlayerColor;
+    name: string;
     isHost: boolean;
     status: 'online' | 'offline';
-    lastSeen: number; // Timestamp for heartbeat
-    hand?: string[]; // Array of card IDs
-    team?: number; // 1 or 2 (or 3)
+    lastSeen: number;
+    team?: number;
+    hand?: string[];
+    color?: string;
+    isBot?: boolean;
 }
 
-export interface Room {
-    roomId: string; // The generated 6-char code
-    createdAt: number; // Timestamp
-    createdBy: string; // User UID
+export interface Move {
+    playerId: string;
+    position: Position;
+    card: string;
+    type: 'place' | 'remove';
+    timestamp?: number; // Absent in games saved before this field existed
+    removedTeam?: number;
 }
 
 export interface FirestoreGame {
-    id: string; // Firestore Document ID (often same as room code or auto-generated)
-    roomId: string; // Readable room code (e.g., 'ABCD')
+    id?: string;
+    roomId: string;
     status: GameStatus;
-    maxPlayers: number; // 2, 3, or 4
-    players: { [uid: string]: FirestorePlayer }; // Map UID -> Player Data
-    board: BoardMatrix;
-    currentTurn: string; // UID of current player
-    turnOrder: string[]; // List of UIDs defining the turn sequence
-    deck: string[]; // Remaining cards in deck
-    lastMove?: {
-        playerId: string;
-        card: string;
-        position: { r: number; c: number };
-    };
-    winnerTeam?: number;
+    maxPlayers: number;
+    players: Record<string, FirestorePlayer>;
     createdAt: number;
+    turnStartedAt?: number;
+
+    // Game State
+    board: string[] | number[] | string[][]; // Can be flat array in DB or 2D in memory
+    deck: string[];
+    discardPile: string[];
+    currentTurn?: string; // playerUid
+    currentPlayerIndex: number;
+    winner: string | null;
+    lastMove?: Move;
+    turnOrder?: string[];
+    winnerTeam?: number | string;
+    winningSequence?: Position[];
+    // Games won in this room; both survive rematches
+    wins?: Record<string, number>; // By playerUid, games with 2 or 3 players
+    teamWins?: { red?: number; blue?: number }; // Games with 4 players
+
+    // Lobby
+    isPrivate?: boolean;
+    password?: string; // Only in rooms created before passwords were hashed
+    passwordSalt?: string;
+    passwordHash?: string;
 }
