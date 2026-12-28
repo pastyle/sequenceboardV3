@@ -2,11 +2,11 @@ import { SUITS, RANKS } from './constants';
 import type { JackType } from '../types/game.types';
 
 export function createDeck(): string[] {
-    let newDeck: string[] = [];
+    const newDeck: string[] = [];
     // Two standard decks
     for (let d = 0; d < 2; d++) {
-        for (let suit of SUITS) {
-            for (let rank of RANKS) {
+        for (const suit of SUITS) {
+            for (const rank of RANKS) {
                 newDeck.push(rank + suit);
             }
             // Add Jacks (Legacy logic: added separately)

@@ -1,19 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
-import { getAuth } from 'firebase/auth';
-
-// Comprehensive environment variable logging for debugging
-console.log('=== FIREBASE CONFIG DEBUG ===');
-console.log('Environment:', import.meta.env.MODE);
-console.log('All env vars:', Object.keys(import.meta.env));
-console.log('VITE_FIREBASE_API_KEY:', {
-    exists: !!import.meta.env.VITE_FIREBASE_API_KEY,
-    length: import.meta.env.VITE_FIREBASE_API_KEY?.length,
-    firstChars: import.meta.env.VITE_FIREBASE_API_KEY?.substring(0, 10),
-});
-console.log('VITE_FIREBASE_PROJECT_ID:', import.meta.env.VITE_FIREBASE_PROJECT_ID);
-console.log('VITE_FIREBASE_AUTH_DOMAIN:', import.meta.env.VITE_FIREBASE_AUTH_DOMAIN);
-console.log('==============================');
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
 
 // Validate required environment variables
 const requiredVars = [
@@ -28,7 +15,6 @@ const requiredVars = [
 const missingVars = requiredVars.filter(varName => !import.meta.env[varName]);
 if (missingVars.length > 0) {
     console.error('❌ Missing Firebase environment variables:', missingVars);
-    console.error('Available env vars:', Object.keys(import.meta.env).filter(k => k.startsWith('VITE_')));
     throw new Error(`Missing required Firebase environment variables: ${missingVars.join(', ')}`);
 }
 
@@ -44,3 +30,10 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
+
+// Local testing only: `npm run test:emulator` sets this, so nothing reaches the real project
+export const isEmulator = import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
+if (isEmulator) {
+    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+}

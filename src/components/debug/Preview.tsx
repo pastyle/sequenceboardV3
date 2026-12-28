@@ -103,7 +103,7 @@ const Preview: React.FC = () => {
         <>
             <MatchView
                 roomId="PREVIA" state={state} localPlayer={me} isMyTurn={isMyTurn} turnStartedAt={startedAt} lastMove={lastMove}
-                canDiscard={isMyTurn && !hasAnyValidMove(me, state.board)} notYourTurn={refused} canRestart
+                canDiscard={isMyTurn && !hasAnyValidMove(me, state.board)} notYourTurn={refused}
                 onPick={i => {
                     if (!isMyTurn) { setRefused(true); setTimeout(() => setRefused(false), 2000); return; }
                     setState({ ...state, selectedCardIndex: state.selectedCardIndex === i ? -1 : i });

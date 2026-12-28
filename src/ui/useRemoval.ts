@@ -12,7 +12,7 @@ export interface Removal {
 
 export const REMOVAL_MS = 3000;
 
-const moveKey = (m?: Move) => (m ? `${m.playerId}|${m.position.r}|${m.position.c}|${m.type}|${m.card}` : '');
+const moveKey = (m?: Move) => (m ? `${m.playerId}|${m.position.r}|${m.position.c}|${m.type}|${m.card}|${m.timestamp ?? ''}` : '');
 
 /** Devolve a remoção enquanto a animação dela dura. A jogada que já estava na mesa ao abrir a tela não conta. */
 export function useRemoval(lastMove?: Move): Removal | null {

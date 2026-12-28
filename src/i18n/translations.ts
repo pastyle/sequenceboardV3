@@ -145,7 +145,6 @@ const pt: Translation = {
     end_youWon: 'Você fechou cinco em linha.',
     end_teamWon: 'Sua dupla fechou cinco em linha.',
     end_otherWon: '{name} fechou cinco em linha.',
-    end_waitHost: 'Aguardando o anfitrião reiniciar.',
     end_again: 'Jogar de novo',
 };
 
@@ -284,7 +283,6 @@ const en: Translation = {
     end_youWon: 'You got five in a row.',
     end_teamWon: 'Your team got five in a row.',
     end_otherWon: '{name} got five in a row.',
-    end_waitHost: 'Waiting for the host to restart.',
     end_again: 'Play again',
 };
 
@@ -423,7 +421,6 @@ const es: Translation = {
     end_youWon: 'Cerraste cinco en línea.',
     end_teamWon: 'Tu pareja cerró cinco en línea.',
     end_otherWon: '{name} cerró cinco en línea.',
-    end_waitHost: 'Esperando a que el anfitrión reinicie.',
     end_again: 'Jugar de nuevo',
 };
 

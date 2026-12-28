@@ -28,7 +28,6 @@ export interface MatchViewProps {
     lastMove?: Move;
     canDiscard: boolean;
     notYourTurn: boolean;
-    canRestart: boolean;
     onPick: (index: number) => void;
     onCell: (row: number, col: number) => void;
     onDiscard: () => void;
@@ -37,7 +36,7 @@ export interface MatchViewProps {
 }
 
 export const MatchView: React.FC<MatchViewProps> = ({
-    roomId, state, localPlayer, isMyTurn, turnStartedAt, lastMove, canDiscard, notYourTurn, canRestart,
+    roomId, state, localPlayer, isMyTurn, turnStartedAt, lastMove, canDiscard, notYourTurn,
     onPick, onCell, onDiscard, onRestart, onExit
 }) => {
     const { t } = useLanguage();
@@ -233,7 +232,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
             )}
 
             {winner && !removal && (
-                <GameOver won={winner === myTeam} message={endMessage} canRestart={canRestart} onRestart={() => { setGrudge(null); onRestart(); }} onExit={onExit} />
+                <GameOver won={winner === myTeam} message={endMessage} onRestart={() => { setGrudge(null); onRestart(); }} onExit={onExit} />
             )}
 
             {!online && !leaving && (

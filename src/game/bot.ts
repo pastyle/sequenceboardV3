@@ -1,6 +1,5 @@
 import type { BoardState, Player, Team } from '../types/game.types';
-import { classifyCard } from './deck';
-import { BOARD_MATRIX } from './constants';
+import { isValidMove } from './rules';
 
 interface BotMove {
     card: string;
@@ -12,43 +11,20 @@ interface BotMove {
 
 export const calculateBotMove = (
     board: BoardState,
-    player: Player,
-    _allPlayers: Player[]
+    player: Pick<Player, 'team' | 'hand'>
 ): BotMove | null => {
     const possibleMoves: BotMove[] = [];
 
     // 1. Generate all valid moves
     if (!player.hand) return null;
 
-    player.hand.forEach(card => {
-        const info = classifyCard(card);
-
-        if (info.type === 'two-eyed') {
-            // Can place anywhere empty
-            for (let r = 0; r < 10; r++) {
-                for (let c = 0; c < 10; c++) {
-                    if (!board[r][c].owner) {
-                        possibleMoves.push({ card, row: r, col: c, moveType: 'place', score: 0 });
-                    }
-                }
+    // Same rules as a human player, so a bot only gets stuck when nobody could play its hand
+    new Set(player.hand).forEach(card => {
+        for (let row = 0; row < 10; row++) {
+            for (let col = 0; col < 10; col++) {
+                const { isValid, type } = isValidMove(card, row, col, board, player.team);
+                if (isValid && type) possibleMoves.push({ card, row, col, moveType: type, score: 0 });
             }
-        } else if (info.type === 'one-eyed') {
-            // Can remove any opponent piece
-            for (let r = 0; r < 10; r++) {
-                for (let c = 0; c < 10; c++) {
-                    if (board[r][c].owner && board[r][c].owner !== player.team) {
-                        possibleMoves.push({ card, row: r, col: c, moveType: 'remove', score: 0 });
-                    }
-                }
-            }
-        } else {
-            // Regular card uses info.val to find matches on board
-            const matches = getCardPositionMatches(info.val);
-            matches.forEach(pos => {
-                if (!board[pos.r][pos.c].owner) {
-                    possibleMoves.push({ card, row: pos.r, col: pos.c, moveType: 'place', score: 0 });
-                }
-            });
         }
     });
 
@@ -59,7 +35,7 @@ export const calculateBotMove = (
         if (move.moveType === 'place') {
             move.score += scorePlacement(board, move.row, move.col, player.team);
         } else {
-            move.score += scoreRemoval(board, move.row, move.col, player.team);
+            move.score += scoreRemoval(board, move.row, move.col);
         }
     });
 
@@ -123,36 +99,24 @@ export const calculateBotMove = (
     return usefulMoves[0];
 };
 
-function getCardPositionMatches(cardVal: string) {
-    const matches: { r: number, c: number }[] = [];
-    for (let r = 0; r < 10; r++) {
-        for (let c = 0; c < 10; c++) {
-            if (BOARD_MATRIX[r][c] === cardVal) {
-                matches.push({ r, c });
-            }
-        }
-    }
-    return matches;
-}
-
 function scorePlacement(board: BoardState, r: number, c: number, team: Team): number {
     let score = 0;
     const directions = [[0, 1], [1, 0], [1, 1], [1, -1]];
 
-    for (let [dr, dc] of directions) {
+    for (const [dr, dc] of directions) {
         let lineLength = 1;
         // Forward
         for (let i = 1; i < 5; i++) {
             const nr = r + dr * i;
             const nc = c + dc * i;
-            if (isValid(nr, nc) && (board[nr][nc].owner === team || isCorner(nr, nc))) lineLength++;
+            if (isValid(nr, nc) && board[nr][nc].owner === team) lineLength++;
             else break;
         }
         // Backward
         for (let i = 1; i < 5; i++) {
             const nr = r - dr * i;
             const nc = c - dc * i;
-            if (isValid(nr, nc) && (board[nr][nc].owner === team || isCorner(nr, nc))) lineLength++;
+            if (isValid(nr, nc) && board[nr][nc].owner === team) lineLength++;
             else break;
         }
 
@@ -178,7 +142,7 @@ function countOpenEnds(board: BoardState, r: number, c: number, dr: number, dc: 
         const nr = r + dr * i;
         const nc = c + dc * i;
         if (!isValid(nr, nc)) break;
-        if (board[nr][nc].owner === team || isCorner(nr, nc)) {
+        if (board[nr][nc].owner === team) {
             forwardSteps = i;
         } else {
             break;
@@ -197,7 +161,7 @@ function countOpenEnds(board: BoardState, r: number, c: number, dr: number, dc: 
         const nr = r - dr * i;
         const nc = c - dc * i;
         if (!isValid(nr, nc)) break;
-        if (board[nr][nc].owner === team || isCorner(nr, nc)) {
+        if (board[nr][nc].owner === team) {
             backwardSteps = i;
         } else {
             break;
@@ -224,7 +188,7 @@ function hasSpaceForFive(board: BoardState, r: number, c: number, dr: number, dc
         const nr = r + dr * i;
         const nc = c + dc * i;
         if (!isValid(nr, nc)) break;
-        if (board[nr][nc].owner === team || isCorner(nr, nc) || !board[nr][nc].owner) {
+        if (board[nr][nc].owner === team || !board[nr][nc].owner) {
             totalSpace++;
         } else {
             break;
@@ -236,7 +200,7 @@ function hasSpaceForFive(board: BoardState, r: number, c: number, dr: number, dc
         const nr = r - dr * i;
         const nc = c - dc * i;
         if (!isValid(nr, nc)) break;
-        if (board[nr][nc].owner === team || isCorner(nr, nc) || !board[nr][nc].owner) {
+        if (board[nr][nc].owner === team || !board[nr][nc].owner) {
             totalSpace++;
         } else {
             break;
@@ -246,7 +210,7 @@ function hasSpaceForFive(board: BoardState, r: number, c: number, dr: number, dc
     return totalSpace >= 5;
 }
 
-function scoreRemoval(board: BoardState, r: number, c: number, _myTeam: Team): number {
+function scoreRemoval(board: BoardState, r: number, c: number): number {
     const opponentTeam = board[r][c].owner;
     if (!opponentTeam) return 0;
 
@@ -259,7 +223,7 @@ function scoreRemoval(board: BoardState, r: number, c: number, _myTeam: Team): n
     let maxScore = 0;
     const directions = [[0, 1], [1, 0], [1, 1], [1, -1]];
 
-    for (let [dr, dc] of directions) {
+    for (const [dr, dc] of directions) {
         // We need to evaluate the sequence this piece is part of.
         // We look in both directions to find the full extent of the connected line.
 
@@ -268,14 +232,14 @@ function scoreRemoval(board: BoardState, r: number, c: number, _myTeam: Team): n
         for (let i = 1; i < 5; i++) {
             const nr = r + dr * i;
             const nc = c + dc * i;
-            if (isValid(nr, nc) && (board[nr][nc].owner === opponentTeam || isCorner(nr, nc))) lineLength++;
+            if (isValid(nr, nc) && board[nr][nc].owner === opponentTeam) lineLength++;
             else break;
         }
         // Check backward
         for (let i = 1; i < 5; i++) {
             const nr = r - dr * i;
             const nc = c - dc * i;
-            if (isValid(nr, nc) && (board[nr][nc].owner === opponentTeam || isCorner(nr, nc))) lineLength++;
+            if (isValid(nr, nc) && board[nr][nc].owner === opponentTeam) lineLength++;
             else break;
         }
 
@@ -318,8 +282,4 @@ function scoreRemoval(board: BoardState, r: number, c: number, _myTeam: Team): n
 
 function isValid(r: number, c: number) {
     return r >= 0 && r < 10 && c >= 0 && c < 10;
-}
-
-function isCorner(r: number, c: number) {
-    return (r === 0 && c === 0) || (r === 0 && c === 9) || (r === 9 && c === 0) || (r === 9 && c === 9);
 }

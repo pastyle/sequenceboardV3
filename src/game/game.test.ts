@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import type { FirestoreGame, FirestorePlayer } from '../types/firebase';
+import { applyDiscard, applyMove, nextTurnUid, pickNewHost, planStart, toBoardState } from './engine';
+import { calculateBotMove } from './bot';
+import { planMonitorActions, type MonitorClock } from './monitor';
+import { hasAnyValidMove } from '../utils/move-detection';
+
+const NOW = 1_000_000;
+
+const player = (uid: string, extra: Partial<FirestorePlayer> = {}): FirestorePlayer => ({
+    uid, name: uid, isHost: uid === 'a', status: 'online', lastSeen: NOW, ...extra
+});
+
+const makeGame = (extra: Partial<FirestoreGame> = {}): FirestoreGame => ({
+    roomId: 'ROOM', status: 'playing', maxPlayers: 2, createdAt: 0, currentPlayerIndex: 0, winner: null,
+    players: {
+        a: player('a', { team: 1, color: 'red', hand: ['2♠', 'J♣', 'J♠'] }),
+        b: player('b', { team: 2, color: 'blue', hand: ['3♠', 'J♦', 'J♥'] })
+    },
+    turnOrder: ['a', 'b'], currentTurn: 'a', turnStartedAt: 5,
+    board: Array(100).fill(''), deck: ['K♠', 'A♠'], discardPile: [],
+    ...extra
+});
+
+const boardWith = (cells: Record<number, string>, fill = ''): string[] =>
+    Array.from({ length: 100 }, (_, i) => cells[i] ?? fill);
+
+describe('moves', () => {
+    it('places a marker, draws a card and passes the turn', () => {
+        const result = applyMove(makeGame(), 'a', { row: 0, col: 1, card: '2♠' }, NOW);
+        expect(result.board![1]).toBe('red');
+        expect(result.hand).toEqual(['J♣', 'J♠', 'A♠']);
+        expect(result.discardPile).toEqual(['2♠']);
+        expect(result.currentTurn).toBe('b');
+        expect(result.winnerTeam).toBeUndefined();
+    });
+
+    it('refuses moves out of turn, stale turns, wrong cells and cards not in hand', () => {
+        const game = makeGame();
+        expect(() => applyMove(game, 'b', { row: 0, col: 2, card: '3♠' }, NOW)).toThrow('turn');
+        expect(() => applyMove(game, 'a', { row: 0, col: 1, card: '2♠' }, NOW, 4)).toThrow('already played');
+        expect(() => applyMove(game, 'a', { row: 5, col: 5, card: '2♠' }, NOW)).toThrow('Invalid move');
+        expect(() => applyMove(game, 'a', { row: 0, col: 2, card: '3♠' }, NOW)).toThrow('Card not in hand');
+        expect(() => applyMove({ ...game, status: 'finished' }, 'a', { row: 0, col: 1, card: '2♠' }, NOW)).toThrow('progress');
+    });
+
+    it('removes only opponent markers and reports who lost one', () => {
+        const game = makeGame({ board: boardWith({ 11: 'blue', 12: 'red' }) });
+        const result = applyMove(game, 'a', { row: 1, col: 1, card: 'J♠' }, NOW);
+        expect(result.board![11]).toBe('');
+        expect(result.lastMove).toMatchObject({ type: 'remove', removedTeam: 2, timestamp: NOW });
+        expect(() => applyMove(game, 'a', { row: 1, col: 2, card: 'J♠' }, NOW)).toThrow('Invalid move');
+    });
+
+    it('reshuffles the discard pile when the deck is empty', () => {
+        const result = applyMove(makeGame({ deck: [], discardPile: ['4♠'] }), 'a', { row: 0, col: 1, card: '2♠' }, NOW);
+        expect(result.hand).toHaveLength(3);
+        expect(result.deck).toHaveLength(1);
+        expect(result.discardPile).toEqual([]);
+    });
+});
+
+describe('winning', () => {
+    it('ends on the first sequence and counts the win for the whole team', () => {
+        const base = makeGame({ board: boardWith({ 11: 'red', 12: 'red', 13: 'red', 14: 'red' }), wins: { a: 2, b: 1 } });
+        base.players.c = player('c', { team: 1, color: 'red' });
+        const result = applyMove(base, 'a', { row: 1, col: 5, card: 'J♣' }, NOW);
+        expect(result).toMatchObject({ winnerTeam: 1, status: 'finished', wins: { a: 3, b: 1, c: 1 } });
+        expect(result.winningSequence).toHaveLength(5);
+    });
+});
+
+describe('players without a move', () => {
+    // Everything taken by red: b cannot place 3♠, but could remove with a one-eyed jack
+    const full = boardWith({}, 'red');
+
+    it('lets a stuck player trade a card, and only then', () => {
+        const game = makeGame({ board: full, currentTurn: 'b' });
+        expect(() => applyDiscard(game, 'b', '3♠', NOW)).toThrow('valid move');
+        game.players.b.hand = ['3♠', '4♠'];
+        const result = applyDiscard(game, 'b', '3♠', NOW);
+        expect(result.hand).toEqual(['4♠', 'A♠']);
+        expect(result.currentTurn).toBe('a');
+    });
+
+    it('bot finds a move exactly when a human could', () => {
+        const onlyCorner = [...full];
+        onlyCorner[0] = '';
+        const hand = ['3♠'];
+        for (const board of [full, onlyCorner].map(b => toBoardState(b))) {
+            const move = calculateBotMove(board, { team: 'blue', hand });
+            expect(!!move).toBe(hasAnyValidMove({ id: 1, name: 'b', team: 'blue', hand }, board));
+        }
+    });
+
+    it('skips players who left', () => {
+        const game = makeGame({ turnOrder: ['a', 'gone', 'b'], currentTurn: 'gone' });
+        expect(nextTurnUid(game, 'a')).toBe('b');
+        expect(nextTurnUid(game, 'gone')).toBe('b');
+    });
+});
+
+describe('start', () => {
+    it.each([2, 3, 4])('deals and alternates teams for %i players', (count) => {
+        const players = Object.fromEntries('abcd'.slice(0, count).split('').map(u => [u, player(u)]));
+        const start = planStart(makeGame({ players }));
+        expect(start.turnOrder.map(u => start.players[u].team)).toEqual(count === 3 ? [1, 2, 3] : [1, 2, 1, 2].slice(0, count));
+        const hands = Object.values(start.players).flatMap(p => p.hand);
+        expect(hands).toHaveLength(count * (count === 4 ? 6 : 7));
+        expect(hands.length + start.deck.length).toBe(104);
+    });
+
+    it('ignores ghost players without a name', () => {
+        const game = makeGame();
+        game.players.ghost = { status: 'offline' } as FirestorePlayer;
+        expect(planStart(game).turnOrder.sort()).toEqual(['a', 'b']);
+    });
+});
+
+describe('monitor', () => {
+    const run = (game: FirestoreGame, seconds: number, clock: MonitorClock = {}) => {
+        planMonitorActions(game, 'a', NOW, clock);
+        return planMonitorActions(game, 'a', NOW + seconds * 1000, clock).map(x => x.type);
+    };
+
+    it('plays for idle players and bots, never for a player who still has time', () => {
+        const game = makeGame({ currentTurn: 'b' });
+        expect(run(game, 10)).toEqual([]);
+        expect(run(game, 46)).toContain('playTurn');
+        game.players.b = { ...game.players.b, isBot: true, status: 'offline' };
+        expect(run(game, 3)).toEqual(['playTurn']);
+        expect(run(game, 600)).toContain('playTurn'); // No time limit after which the game stalls
+    });
+
+    it('keeps the seat during a game and frees it in the waiting room', () => {
+        const players = { a: player('a'), b: player('b', { status: 'offline' }) };
+        expect(run(makeGame({ players }), 70)).toEqual(['enableBot']);
+        expect(run(makeGame({ players, status: 'waiting', currentTurn: '' }), 70)).toEqual(['remove']);
+    });
+
+    it('does not trust the clock of other computers', () => {
+        const players = { a: player('a'), b: player('b', { lastSeen: NOW - 3_600_000 }) };
+        expect(run(makeGame({ players }), 5)).toEqual([]);
+    });
+
+    it('unblocks a turn that belongs to nobody', () => {
+        expect(run(makeGame({ currentTurn: 'gone' }), 1)).toEqual(['skipMissingTurn']);
+    });
+
+    it('hands the room over only when the host is gone', () => {
+        const game = makeGame();
+        expect(pickNewHost(game)).toBeNull();
+        game.players.a = { ...game.players.a, status: 'offline', isBot: true };
+        expect(pickNewHost(game)).toBe('b');
+    });
+});
+
+it('bots always finish a full game', () => {
+    for (let round = 0; round < 40; round++) {
+        const count = 2 + (round % 3);
+        const uids = 'abcd'.slice(0, count).split('');
+        let game = makeGame({ players: Object.fromEntries(uids.map(u => [u, player(u)])) });
+        const start = planStart(game);
+        uids.forEach(u => Object.assign(game.players[u], start.players[u]));
+        game = { ...game, deck: start.deck, turnOrder: start.turnOrder, currentTurn: start.turnOrder[0] };
+        let turns = 0;
+        while (game.status === 'playing' && turns++ < 2000) {
+            const uid = game.currentTurn!;
+            const { hand, color } = game.players[uid];
+            const move = calculateBotMove(toBoardState(game.board), { team: color as 'red', hand: hand! });
+            const { hand: newHand, ...rest } = move
+                ? applyMove(game, uid, move, NOW + turns)
+                : applyDiscard(game, uid, hand![0], NOW + turns);
+            game = { ...game, ...rest, players: { ...game.players, [uid]: { ...game.players[uid], hand: newHand } } };
+            const cards = Object.values(game.players).flatMap(p => p.hand!).length + game.deck.length + game.discardPile.length;
+            expect(cards).toBe(104);
+        }
+        expect(game.status).toBe('finished');
+    }
+});

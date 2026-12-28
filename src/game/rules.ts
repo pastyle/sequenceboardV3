@@ -18,7 +18,6 @@ export function isValidMove(
     if (cardInfo.type === 'one-eyed') {
         // Remove ANY opponent marker (not own team, and not empty)
         if (isOccupied && targetCell.owner !== playerTeam) {
-            // One-eyed jacks can remove from any cell (unless locked - TODO: locking)
             return { isValid: true, type: 'remove' };
         }
     } else {

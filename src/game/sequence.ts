@@ -9,9 +9,9 @@ export function checkWin(boardState: BoardState, lastMove: { row: number, col: n
         [1, -1]  // Diagonal /
     ];
 
-    for (let [dr, dc] of directions) {
+    for (const [dr, dc] of directions) {
         let count = 1; // Start with placed piece
-        let sequenceCells: CellPosition[] = [{ row, col }];
+        const sequenceCells: CellPosition[] = [{ row, col }];
 
         // Check Forward
         for (let i = 1; i < 5; i++) {
@@ -38,7 +38,6 @@ export function checkWin(boardState: BoardState, lastMove: { row: number, col: n
         }
 
         if (count >= 5) {
-            console.log("WIN DETECTED", { team, directions: [dr, dc], sequence: sequenceCells });
             return { isWin: true, sequence: sequenceCells };
         }
     }

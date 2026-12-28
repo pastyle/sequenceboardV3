@@ -6,7 +6,6 @@ import { TEAM_LOOK } from '../../ui/pieces';
 import { Scene, TopBar } from '../../ui/Scene';
 import { Slab, Tower } from '../../ui/Tower';
 import { seatedPlayers, seatTeams } from './seats';
-import { winsOf } from './wins';
 
 interface WaitingRoomProps {
     game: FirestoreGame;
@@ -30,8 +29,9 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
     const host = players.find(p => p.isHost);
     const isHost = !!host && host.uid === currentUserUid;
     const canStart = players.length >= 2;
+    const winsOf = (uid: string) => game.wins?.[uid] ?? 0;
     // O placar só aparece depois da primeira partida nesta sala.
-    const played = players.some(p => winsOf(game, p.uid) > 0);
+    const played = players.some(p => winsOf(p.uid) > 0);
 
     const copy = () => {
         navigator.clipboard.writeText(game.roomId).then(() => {
@@ -77,7 +77,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
                                 <div key={i} className="pn lugar" style={{ ...at, '--b': TEAM_LOOK[teams[i]].gradient } as React.CSSProperties}>
                                     <div className="nome">{player.uid === currentUserUid ? t.wait_you : player.name}</div>
                                     <div className="suave" style={{ fontSize: 15, lineHeight: 1.3 }}>{status}</div>
-                                    {played && <div className="vitorias">{winsOf(game, player.uid) === 1 ? t.wait_wins1 : fill(t.wait_wins, { n: winsOf(game, player.uid) })}</div>}
+                                    {played && <div className="vitorias">{winsOf(player.uid) === 1 ? t.wait_wins1 : fill(t.wait_wins, { n: winsOf(player.uid) })}</div>}
                                 </div>
                             );
                         })}
