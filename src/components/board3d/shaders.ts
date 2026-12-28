@@ -4,38 +4,34 @@ export const TILE_VERT = /* glsl */ `
 attribute vec2 iCell;
 attribute float iFace;
 attribute vec3 iColor;
-attribute vec3 iFloor;
 attribute vec3 iTeam;
 attribute vec4 iState; // x: pode colocar, y: pode remover, z: ocupada, w: vitória
 attribute vec2 iExtra; // x: destaque do mouse ou teclado, y: torre removida aqui
 varying vec2 vUv;
 varying float vFace;
 varying vec3 vColor;
-varying vec3 vFloor;
 varying vec3 vTeam;
 varying vec4 vState;
 varying vec2 vExtra;
 void main() {
     vUv = position.xz + 0.5;
-    vFace = iFace; vColor = iColor; vFloor = iFloor; vTeam = iTeam; vState = iState; vExtra = iExtra;
+    vFace = iFace; vColor = iColor; vTeam = iTeam; vState = iState; vExtra = iExtra;
     gl_Position = projectionMatrix * viewMatrix * vec4(position.x + iCell.x, 0.0, position.z + iCell.y, 1.0);
 }`;
 
 export const TILE_FRAG = /* glsl */ `
 uniform sampler2D uAtlas;
 uniform float uTime;
-uniform float uTurn;
-uniform float uTop;
 varying vec2 vUv;
 varying float vFace;
 varying vec3 vColor;
-varying vec3 vFloor;
 varying vec3 vTeam;
 varying vec4 vState;
 varying vec2 vExtra;
 
 const vec3 INK = vec3(0.114, 0.067, 0.278);
-const vec3 DEEP = vec3(0.082, 0.047, 0.251);
+const vec3 FLOOR = vec3(0.090, 0.071, 0.310);
+const vec3 SEAM = vec3(0.294, 0.165, 0.643);
 const vec3 BOARD = vec3(0.141, 0.075, 0.373);
 
 vec3 face(vec2 q, vec2 dx, vec2 dy) {
@@ -46,38 +42,31 @@ vec3 face(vec2 q, vec2 dx, vec2 dy) {
 }
 
 void main() {
-    // O desenho gira ao contrário do tabuleiro, para o número ficar sempre de pé.
-    float c = cos(uTurn), s = sin(uTurn);
+    // Forma e número ficam deitados na casa, alinhados com as bordas dela.
     vec2 p = (vUv - 0.5) * 100.0;
-    vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-    vec2 stretch = mix(vec2(0.92, 1.25), vec2(0.95), uTop);
-    vec2 t = (q - vec2(0.0, mix(18.0, 14.0, uTop))) / stretch + vec2(0.0, 15.0);
-    vec2 dx = dFdx(q), dy = dFdy(q);
-    vec3 shape = face(q, dx, dy);
-    float number = face(t, dx / stretch, dy / stretch).g;
+    vec3 art = face(p, dFdx(p), dFdy(p));
+    float number = art.g;
 
     float corner = step(47.5, vFace);
     float place = vState.x, remove = vState.y, owned = vState.z, win = vState.w;
     float pulse = 0.5 - 0.5 * cos(uTime * 4.833);
 
-    vec3 bg = mix(mix(vFloor, DEEP, clamp((vUv.x + vUv.y) / 1.8, 0.0, 1.0)), vec3(0.545, 0.482, 0.910), corner);
+    vec3 bg = mix(FLOOR, vec3(0.545, 0.482, 0.910), corner);
     bg = mix(bg, mix(mix(BOARD, vTeam, 0.34), mix(BOARD, vTeam, 0.85), win), owned);
     vec3 ink = mix(vColor, INK, corner);
-    vec3 digits = vec3(1.0);
-    float glow = (1.0 - corner) * (1.0 - 0.6 * owned);
+    float glow = (1.0 - corner) * (1.0 - owned);
 
     vec3 lit = mix(vColor, vec3(1.0), corner);
     bg = mix(bg, mix(lit, mix(vec3(1.0), vec3(0.80, 0.74, 1.0), corner), 0.42 * pulse), place);
     bg = mix(bg, mix(vec3(1.0), vec3(1.0, 0.45, 0.62), pulse), remove);
     bg = mix(bg, mix(BOARD, vec3(1.0, 0.24, 0.50), 0.55), vExtra.y);
-    ink = mix(ink, INK, max(place, 0.0));
-    digits = mix(digits, INK, place);
+    ink = mix(ink, INK, max(place, remove));
     glow *= 1.0 - max(place, remove);
 
-    bg += vColor * shape.b * 0.42 * glow;
-    float shapeAlpha = shape.r * mix(1.0, mix(0.45, 1.0, corner), owned);
+    bg = mix(bg, vColor, art.b * 0.5 * glow);
+    float shapeAlpha = art.r * mix(1.0, mix(0.45, 1.0, corner), owned);
     vec3 col = mix(bg, ink, shapeAlpha);
-    col = mix(col, digits, number * (1.0 - owned));
+    col = mix(col, ink, number * (1.0 - owned));
 
     vec2 e = min(vUv, 1.0 - vUv);
     vec2 w = max(fwidth(vUv), vec2(0.0001));
@@ -85,8 +74,8 @@ void main() {
     vec2 size = max(w, vec2(mix(0.014, 0.034, strong)));
     vec2 line = 1.0 - smoothstep(size - w * 0.5, size + w * 0.5, e);
     float edge = max(line.x, line.y);
-    vec3 border = mix(mix(vColor, vec3(1.0), corner), vec3(1.0), strong);
-    col = mix(col, border, edge * mix(mix(0.36, 0.5, corner), 1.0, strong));
+    vec3 border = mix(SEAM, vec3(1.0), strong);
+    col = mix(col, border, edge * mix(0.85, 1.0, strong));
     col *= 1.0 + 0.5 * vExtra.x;
     col += 0.05 * vExtra.x;
     gl_FragColor = vec4(min(col, 1.0), 1.0);

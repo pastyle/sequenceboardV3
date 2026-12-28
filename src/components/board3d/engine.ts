@@ -102,7 +102,6 @@ export class BoardEngine {
     private readonly tileTeam: InstancedBufferAttribute;
     private readonly tileFace: InstancedBufferAttribute;
     private readonly tileColor: InstancedBufferAttribute;
-    private readonly tileFloor: InstancedBufferAttribute;
     private readonly towers: InstancedBufferAttribute;
     private readonly tileMaterial: ShaderMaterial;
     private readonly towerMaterial: ShaderMaterial;
@@ -213,12 +212,11 @@ export class BoardEngine {
         instanced(tileGeometry, 'iCell', 2, CELLS, cells);
         this.tileFace = instanced(tileGeometry, 'iFace', 1);
         this.tileColor = instanced(tileGeometry, 'iColor', 3);
-        this.tileFloor = instanced(tileGeometry, 'iFloor', 3);
         this.tileTeam = instanced(tileGeometry, 'iTeam', 3);
         this.tileState = instanced(tileGeometry, 'iState', 4);
         this.tileExtra = instanced(tileGeometry, 'iExtra', 2);
         this.tileMaterial = this.material(TILE_VERT, TILE_FRAG, {
-            uAtlas: { value: atlas }, uTime: { value: 0 }, uTurn: { value: 0 }, uTop: { value: 0 },
+            uAtlas: { value: atlas }, uTime: { value: 0 },
         });
         this.add(new Mesh(tileGeometry, this.tileMaterial), 2);
 
@@ -303,7 +301,6 @@ export class BoardEngine {
             const shape = face.kind === 'shape' ? SHAPES[face.shape] : null;
             this.tileFace.setX(i, face.kind === 'shape' ? face.shape * 12 + face.number - 1 : CORNER_FACE);
             this.setColor(this.tileColor, i, shape?.color ?? '#8B7BE8');
-            this.setColor(this.tileFloor, i, shape?.floor ?? '#8B7BE8');
 
             const owner = cell?.owner ?? null;
             const before = this.shown[i] && this.fadeAt[i] < 0 ? this.shown[i] : null;
@@ -361,7 +358,7 @@ export class BoardEngine {
             );
             this.tileExtra.setY(i, state.lastMove?.removed && i === last && !cells[i]?.owner ? 1 : 0);
         }
-        for (const attribute of [this.tileFace, this.tileColor, this.tileFloor, this.tileTeam, this.tileState]) attribute.needsUpdate = true;
+        for (const attribute of [this.tileFace, this.tileColor, this.tileTeam, this.tileState]) attribute.needsUpdate = true;
         this.started = true;
         this.refreshHighlight();
         this.invalidate();
@@ -825,8 +822,6 @@ export class BoardEngine {
 
         const tiles = this.tileMaterial.uniforms;
         tiles.uTime.value = this.options.reducedMotion ? 0 : (now / 1000) % 1300;
-        tiles.uTurn.value = (Math.PI / 4) * (1 - this.view);
-        tiles.uTop.value = this.view;
         this.towerMaterial.uniforms.uTop.value = clamp01((this.view - 0.5) * 2);
         this.renderer.render(this.scene, this.camera);
         this.options.onFrame?.(performance.now() - begin, this.renderer.info.render.calls);

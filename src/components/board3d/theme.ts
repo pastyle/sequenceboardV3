@@ -7,19 +7,28 @@ export type ShapeId = 0 | 1 | 2 | 3;
 export interface ShapeStyle {
     name: string;
     color: string;
-    floor: string;
-    /** Contorno no quadro de -50 a 50, com o y para baixo (igual ao SVG do protótipo). */
+    /** Contorno no quadro de -50 a 50, com o y para baixo, alinhado com as bordas da casa. */
     path: string;
+    /** Tamanho do número e altura do centro dele dentro da forma. */
+    numberSize: number;
+    centerY: number;
 }
 
+/** Azul bem escuro do chão de todas as casas. */
+export const TILE_FLOOR = '#17124F';
+/** Espessura do contorno das formas. */
+export const STROKE = 5.5;
+export const NUMBER_FAMILY = "'Poppins', 'Trebuchet MS', sans-serif";
+
+/** Mesmas medidas de ui/PieceFace.tsx, que desenha as peças da mão. Mude os dois juntos. */
 export const SHAPES: readonly ShapeStyle[] = [
-    { name: 'Círculo', color: '#5B74FF', floor: '#1A1C66', path: 'M-36 0A36 36 0 1 1 36 0A36 36 0 1 1 -36 0Z' },
-    { name: 'Quadrado', color: '#FF3DA6', floor: '#45125C', path: 'M0 -46L46 0L0 46L-46 0Z' },
-    { name: 'Triângulo', color: '#FF9130', floor: '#46243F', path: 'M0 -50L46 32L-46 32Z' },
-    { name: 'Hexágono', color: '#00E5FF', floor: '#0E3563', path: 'M-21 -37L21 -37L43 0L21 37L-21 37L-43 0Z' },
+    { name: 'Círculo', color: '#5B74FF', path: 'M-40 0A40 40 0 1 1 40 0A40 40 0 1 1 -40 0Z', numberSize: 54, centerY: 0 },
+    { name: 'Quadrado', color: '#FF3DA6', path: 'M-38 -38H38V38H-38Z', numberSize: 56, centerY: 0 },
+    { name: 'Triângulo', color: '#FF9130', path: 'M0 -42L44 36H-44Z', numberSize: 40, centerY: 13 },
+    { name: 'Hexágono', color: '#00E5FF', path: 'M-22 -38H22L44 0L22 38H-22L-44 0Z', numberSize: 54, centerY: 0 },
 ];
 
-export const CORNER_PATH = 'M0 -26L26 0L0 26L-26 0Z';
+export const CORNER_PATH = 'M-20 -20H20V20H-20Z';
 
 export const TEAM_ORDER: readonly Team[] = ['red', 'blue', 'green'];
 

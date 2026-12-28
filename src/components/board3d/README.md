@@ -20,7 +20,8 @@ import { Board3D } from './components/board3d';
 - **`onRemoval({ row, col, team, x, y })`**: avisa o começo da remoção, para a faixa "JÁ ERA" e a peça rindo, que são da interface. `REMOVAL_MS` traz a duração.
 - **`describeCell`**: texto de cada casa para leitores de tela em outros idiomas.
 - **`cardFace(code)`, `SHAPES`, `TEAM_STYLE`**: tradução das cartas e cores, para a mão e o placar ficarem iguais ao tabuleiro.
-- A fonte Exo 2 precisa ser carregada pela página.
+- O desenho das casas segue as medidas de `ui/PieceFace.tsx`, que é o das peças da mão. Se mudar um, mude o outro em `theme.ts`.
+- A página precisa carregar a Poppins 900 itálica. Os números são redesenhados quando ela chega.
 
 O Three.js só é baixado quando o tabuleiro aparece. Parado, ele não redesenha. Sem WebGL, aparece um tabuleiro simples que funciona igual.
 

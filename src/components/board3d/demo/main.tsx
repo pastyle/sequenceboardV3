@@ -6,6 +6,9 @@ import { BOARD_MATRIX } from '../../../game/constants';
 import { isValidMove } from '../../../game/rules';
 import { checkWin } from '../../../game/sequence';
 import { Board3D, SHAPES, cardFace } from '..';
+import { TILE_FLOOR } from '../theme';
+import { PieceFace } from '../../../ui/PieceFace';
+import { pieceInfo } from '../../../ui/pieces';
 import type { Vista } from '..';
 import './demo.css';
 
@@ -34,19 +37,20 @@ interface Table {
 
 function Piece({ code, on, onClick }: { code: string; on: boolean; onClick: () => void }) {
     const face = cardFace(code);
+    const info = pieceInfo(code);
     const shape = face.kind === 'shape' ? SHAPES[face.shape] : null;
     return (
         <button
             className="peca" aria-pressed={on} aria-label={face.label} onClick={onClick}
             style={{
                 borderColor: shape?.color ?? '#ffffff99',
-                background: shape ? `linear-gradient(135deg, ${shape.floor}, #150C40 90%)` : 'linear-gradient(135deg, #8B7BE8, #5B35B8)',
+                background: shape ? TILE_FLOOR : 'linear-gradient(135deg, #8B7BE8, #5B35B8)',
             }}
         >
-            <svg viewBox="-54 -54 108 108" aria-hidden="true">
-                {shape && <path d={shape.path} fill={shape.color} fillOpacity=".12" stroke={shape.color} strokeWidth="3.4" strokeLinejoin="round" />}
-                {!shape && <path d={face.kind === 'plus' ? 'M-26 0H26M0 -26V26' : 'M-26 0H26'} stroke="#fff" strokeWidth="10" strokeLinecap="round" />}
-                {face.kind === 'shape' && <text y={face.shape === 2 ? 20 : 13} textAnchor="middle" fontFamily="'Exo 2', sans-serif" fontSize="38" fontWeight="600" fill="#fff">{face.number}</text>}
+            <svg viewBox="-50 -50 100 100" aria-hidden="true">
+                {info.kind === 'shape'
+                    ? <PieceFace shape={info.shape} number={info.number} />
+                    : <path d={info.kind === 'plus' ? 'M-26 0H26M0 -26V26' : 'M-26 0H26'} stroke="#fff" strokeWidth="11" strokeLinecap="round" />}
             </svg>
         </button>
     );
