@@ -102,9 +102,15 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
                                 <Icon name="play" />{loading ? t.wait_starting : fill(t.wait_start, { n: Math.max(2, players.length) })}
                             </button>
                         )}
-                        <span>
+                        {!isHost && host && (
+                            <div className="pn aguarda" role="status">
+                                <span className="aguarda-luz" aria-hidden="true"><i /><i /><i /></span>
+                                <strong>{t.wait_forHostTitle}</strong>
+                                <span className="aguarda-quem">{fill(t.wait_forHost, { name: host.name })}</span>
+                            </div>
+                        )}
+                        <span className={isHost ? '' : 'suave'}>
                             {canStart ? `${pairs ? t.wait_facing : t[`wait_mode${players.length}`]}${pairs ? '' : ` ${t.wait_colors}`}` : t.wait_needTwo}
-                            {!isHost && host && ` ${fill(t.wait_forHost, { name: host.name })}`}
                         </span>
                     </div>
                 </div>

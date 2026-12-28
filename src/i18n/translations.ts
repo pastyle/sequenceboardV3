@@ -85,7 +85,8 @@ const pt: Translation = {
     wait_mode3: 'Com 3 pessoas, cada um joga por si.',
     wait_mode4: 'Com 4 pessoas, são duas duplas.',
     wait_colors: 'As cores são sorteadas no começo.',
-    wait_forHost: 'Aguardando {name} começar.',
+    wait_forHostTitle: 'Aguardando o anfitrião',
+    wait_forHost: '{name} vai iniciar a partida.',
 
     // Partida
     game_leave: 'Sair da partida',
@@ -237,7 +238,8 @@ const en: Translation = {
     wait_mode3: 'With 3 people, it is a free for all.',
     wait_mode4: 'With 4 people, it is two teams of two.',
     wait_colors: 'Colors are drawn at the start.',
-    wait_forHost: 'Waiting for {name} to start.',
+    wait_forHostTitle: 'Waiting for the host',
+    wait_forHost: '{name} will start the match.',
 
     game_leave: 'Leave the match',
     game_leaveTitle: 'Leave the match?',
@@ -386,7 +388,8 @@ const es: Translation = {
     wait_mode3: 'Con 3 personas, todos contra todos.',
     wait_mode4: 'Con 4 personas, son dos parejas.',
     wait_colors: 'Los colores se sortean al empezar.',
-    wait_forHost: 'Esperando a que {name} empiece.',
+    wait_forHostTitle: 'Esperando al anfitrión',
+    wait_forHost: '{name} iniciará la partida.',
 
     game_leave: 'Salir de la partida',
     game_leaveTitle: '¿Salir de la partida?',

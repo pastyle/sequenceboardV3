@@ -3,6 +3,7 @@ import type { BoardState, CellPosition, Player, Team } from '../types/game.types
 import type { Move } from '../types/firebase';
 import { isValidMove } from '../game/rules';
 import { fill, useLanguage } from '../i18n';
+import { PieceFace } from '../ui/PieceFace';
 import { pieceInfo, pieceName, TEAM_LOOK } from '../ui/pieces';
 import { Tower } from '../ui/Tower';
 import { useRemoval } from '../ui/useRemoval';
@@ -80,15 +81,14 @@ export const FloatingBoard: React.FC<GameBoardProps> = ({
         const move = card ? isValidMove(card, r, c, board, currentPlayer.team) : { isValid: false, type: undefined };
         const owner = cell.owner;
 
-        let background = corner ? '#8B7BE8' : `linear-gradient(135deg, ${info.shape.floor}, #150C40 90%)`;
+        let background = corner ? '#8B7BE8' : '#17124F';
         let border = corner ? 'rgba(255,255,255,0.5)' : `${info.shape.color}55`;
         let stroke = corner ? '#1D1147' : info.shape.color;
-        let text = '#FFFFFF';
         if (owner) background = `rgba(${TEAM_LOOK[owner].rgb},0.34)`;
         if (move.isValid && move.type === 'place') {
             background = corner ? '#FFFFFF' : info.shape.color;
             border = '#FFFFFF';
-            stroke = text = '#1D1147';
+            stroke = '#1D1147';
         }
         if (move.isValid && move.type === 'remove') background = border = '#FFFFFF';
         if (owner && isWin(r, c)) {
@@ -96,7 +96,6 @@ export const FloatingBoard: React.FC<GameBoardProps> = ({
             border = '#FFFFFF';
         }
 
-        const lift = !corner && info.shape.name === 'shape_triangle' ? 7 : 0;
         const status = owner ? fill(t.game_cellTower, { team: t[`team_${owner}`] }) : t.game_cellFree;
         cells.push(
             <button
@@ -107,17 +106,10 @@ export const FloatingBoard: React.FC<GameBoardProps> = ({
                 onClick={() => onCellClick(r, c)}
                 style={{ border: `1px solid ${border}`, background }}
             >
-                <svg aria-hidden="true" width="71" height="71" viewBox="-50 -50 100 100" style={{ display: 'block', transform: `rotate(${flat ? 0 : -45}deg)`, transition: 'transform 0.7s' }}>
-                    <path
-                        d={corner ? 'M0 -26L26 0L0 26L-26 0Z' : info.shape.path}
-                        fill={stroke} fillOpacity={0.14} stroke={stroke}
-                        strokeOpacity={owner && !corner ? 0.45 : 1} strokeWidth={corner ? 5 : 3.6} strokeLinejoin="round"
-                    />
-                    {!corner && !owner && (
-                        <text transform={`translate(0 ${lift + (flat ? 14 : 18)}) scale(${flat ? '0.95 0.95' : '0.92 1.25'})`} textAnchor="middle" fontFamily="'Exo 2', sans-serif" fontSize="42" fontWeight="600" fill={text}>
-                            {info.number}
-                        </text>
-                    )}
+                <svg aria-hidden="true" width="71" height="71" viewBox="-50 -50 100 100" style={{ display: 'block' }}>
+                    {corner
+                        ? <path d="M-19 -19H19V19H-19Z" fill={stroke} fillOpacity={0.14} stroke={stroke} strokeWidth="5" />
+                        : <g opacity={owner ? 0.45 : 1}><PieceFace shape={info.shape} number={info.number} color={stroke} hideNumber={!!owner} /></g>}
                 </svg>
             </button>
         );

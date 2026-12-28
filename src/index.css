@@ -85,6 +85,14 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .mesa-lugares { position: relative; width: 100%; max-width: 900px; margin: 0 auto; }
 .lugar { position: absolute; width: 23.5%; min-width: 118px; transform: translateX(-50%); padding: 9px 12px 11px; text-align: center; }
 .nome { font: italic 800 24px/1.15 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aguarda { width: min(560px, 100%); padding: 18px 26px 20px; display: grid; justify-items: center; gap: 6px; --b: linear-gradient(100deg, #ffd166, #ff6fb0); --in: linear-gradient(100deg, #5a1f8c, #2a1670); }
+.aguarda strong { font: italic 900 clamp(24px, 2.6vw, 36px)/1.1 var(--display); text-transform: uppercase; color: #ffd166; }
+.aguarda-quem { max-width: 100%; font-size: 17px; overflow-wrap: anywhere; }
+.aguarda-luz { display: flex; gap: 10px; }
+.aguarda-luz i { width: 12px; height: 12px; background: #ffd166; transform: rotate(45deg); animation: acende 1.4s ease-in-out infinite; }
+.aguarda-luz i:nth-child(2) { animation-delay: .2s; }
+.aguarda-luz i:nth-child(3) { animation-delay: .4s; }
+@keyframes acende { 0%, 70%, 100% { opacity: .25 } 30% { opacity: 1 } }
 .vitorias { align-self: start; padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
 .vitorias-linha { display: flex; align-items: center; gap: 12px; min-height: 56px; }
 .vitorias-n { font: italic 900 48px/1 var(--display); }

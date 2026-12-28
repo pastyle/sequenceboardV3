@@ -11,7 +11,7 @@ import { WaitingRoom } from '../lobby/WaitingRoom';
 import { MatchView } from '../MatchView';
 
 // Partida de mentira para conferir o visual, sem Firebase. Só existe em desenvolvimento, em /previa.
-// Opções: ?jogadores=2|3|4 e ?estado=caiu|semjogada|vitoria|derrota|espera
+// Opções: ?jogadores=2|3|4 e ?estado=caiu|semjogada|vitoria|derrota|espera|aguarda
 
 const TEAM_NUMBER: Record<Team, number> = { red: 1, blue: 2, green: 3 };
 const NAMES = ['Paulo', 'Bia', 'Téo', 'Nina'];
@@ -93,12 +93,12 @@ const Preview: React.FC = () => {
         play(index, 0, r, c, card);
     };
 
-    if (mode === 'espera') {
+    if (mode === 'espera' || mode === 'aguarda') {
         const game = {
             roomId: 'K7M2QX', status: 'waiting', maxPlayers: count, wins: Object.fromEntries(state.players.map(p => [p.uid, p.wins])), teamWins,
             players: Object.fromEntries(state.players.map(p => [p.uid, { ...p, status: 'online', color: p.team }])),
         } as unknown as FirestoreGame;
-        return <WaitingRoom game={game} currentUserUid="p0" onStartGame={() => undefined} onLeaveGame={() => { window.location.href = '/'; }} />;
+        return <WaitingRoom game={game} currentUserUid={mode === 'aguarda' ? 'p1' : 'p0'} onStartGame={() => undefined} onLeaveGame={() => { window.location.href = '/'; }} />;
     }
 
     return (
