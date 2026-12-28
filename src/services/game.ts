@@ -15,7 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db, isEmulator } from '../lib/firebase/config';
 import type { FirestoreGame, GameStatus, FirestorePlayer } from '../types/firebase';
-import { ABANDONED_ROOM_MS } from '../game/config';
+import { ABANDONED_ROOM_MS, DEFAULT_TURN_SECONDS } from '../game/config';
 import { calculateBotMove } from '../game/bot';
 import {
     applyDiscard, applyMove, GameRuleError, isRealPlayer, nextTurnUid, pickNewHost, planPairs, planStart, teamFromNumber,
@@ -129,7 +129,8 @@ export const createGame = async (
     hostName: string,
     maxPlayers: number = 2,
     isPrivate: boolean = false,
-    password?: string
+    password?: string,
+    turnSeconds: number = DEFAULT_TURN_SECONDS
 ): Promise<string> => {
     let roomId = generateRoomCode();
     let available = await isRoomCodeAvailable(roomId);
@@ -154,6 +155,7 @@ export const createGame = async (
         roomId: roomId,
         status: 'waiting',
         maxPlayers: maxPlayers,
+        turnSeconds,
         players: {
             [hostUid]: initialPlayer
         },

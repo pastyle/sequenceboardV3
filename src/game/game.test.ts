@@ -173,6 +173,16 @@ describe('monitor', () => {
         expect(run(game, 600)).toContain('playTurn'); // No time limit after which the game stalls
     });
 
+    it('gives each turn the time chosen for the room, 30 seconds in older rooms', () => {
+        [undefined, 30, 60].forEach(turnSeconds => {
+            const game = makeGame({ currentTurn: 'b', ...(turnSeconds && { turnSeconds }) });
+            const limit = turnSeconds ?? 30;
+            game.players.b.lastSeen = NOW;
+            expect(run(game, limit)).not.toContain('playTurn');
+            expect(run(game, limit + 4)).toContain('playTurn');
+        });
+    });
+
     it('keeps the seat during a game and frees it in the waiting room', () => {
         const players = { a: player('a'), b: player('b', { status: 'offline' }) };
         expect(run(makeGame({ players }), 70)).toEqual(['enableBot']);

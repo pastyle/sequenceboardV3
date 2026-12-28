@@ -78,11 +78,11 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
         return () => unsubscribe();
     }, [roomId, uid]);
 
-    const createGame = useCallback(async (userUid: string, userName: string, maxPlayers: number, isPrivate: boolean, password?: string) => {
+    const createGame = useCallback(async (userUid: string, userName: string, maxPlayers: number, isPrivate: boolean, password?: string, turnSeconds?: number) => {
         setLoading(true);
         setError(null);
         try {
-            const newRoomId = await createGameService(userUid, userName, maxPlayers, isPrivate, password);
+            const newRoomId = await createGameService(userUid, userName, maxPlayers, isPrivate, password, turnSeconds);
             setRoomId(newRoomId);
             localStorage.setItem('lastGameRoomId', newRoomId);
             localStorage.setItem('lastPlayerName', userName);

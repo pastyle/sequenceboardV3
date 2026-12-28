@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { DEFAULT_TURN_SECONDS } from '../../game/config';
 import { getPairs } from '../../game/engine';
 import { fill, useLanguage } from '../../i18n';
 import type { FirestoreGame, FirestorePlayer } from '../../types/firebase';
@@ -112,6 +113,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
                         <span className={isHost ? '' : 'suave'}>
                             {canStart ? `${pairs ? t.wait_facing : t[`wait_mode${players.length}`]}${pairs ? '' : ` ${t.wait_colors}`}` : t.wait_needTwo}
                         </span>
+                        <span className="suave">{fill(t.wait_turn, { n: game.turnSeconds ?? DEFAULT_TURN_SECONDS })}</span>
                     </div>
                 </div>
                 <section className="pn vitorias">

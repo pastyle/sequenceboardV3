@@ -38,6 +38,7 @@ export interface FirestoreGame {
     roomId: string;
     status: GameStatus;
     maxPlayers: number;
+    turnSeconds?: number; // Absent in rooms created before it could be chosen
     players: Record<string, FirestorePlayer>;
     createdAt: number;
     turnStartedAt?: number;

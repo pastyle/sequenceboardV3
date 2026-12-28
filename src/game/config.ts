@@ -1,5 +1,7 @@
 export const BOT_MOVE_DELAY_MS = 2000; // Bots wait this long before playing
-export const TURN_TIMEOUT_MS = 45000; // An idle player's turn is played for them after this
+export const TURN_SECONDS_OPTIONS = [30, 60] as const; // Chosen by whoever creates the room
+export const DEFAULT_TURN_SECONDS = 30; // Also for rooms created before this could be chosen
+export const TURN_GRACE_MS = 3000; // After the clock hits zero, so a last-second move still arrives
 export const OFFLINE_AFTER_MS = 15000; // No heartbeat for this long -> offline
 export const BOT_AFTER_MS = 30000; // Offline this long during a game -> bot takes over
 export const SUSPENDED_AFTER_MS = 5000; // Checks run every second; a longer gap means this browser was paused
