@@ -8,6 +8,8 @@ import { useNow } from './useNow';
 interface PlayerPanelProps {
     player: Player;
     isLocal: boolean;
+    /** Vitórias ou time, quando não há aviso de conexão. */
+    note: string;
     /** Segundos que faltam na jogada; null quando não é a vez deste jogador. */
     seconds: number | null;
     turnLimit: number;
@@ -15,7 +17,7 @@ interface PlayerPanelProps {
 
 const BOT_DELAY_MS = 30000;
 
-export const PlayerPanel: React.FC<PlayerPanelProps> = ({ player, isLocal, seconds, turnLimit }) => {
+export const PlayerPanel: React.FC<PlayerPanelProps> = ({ player, isLocal, note, seconds, turnLimit }) => {
     const { t } = useLanguage();
     const look = TEAM_LOOK[player.team];
     const active = seconds !== null;
@@ -23,8 +25,8 @@ export const PlayerPanel: React.FC<PlayerPanelProps> = ({ player, isLocal, secon
     const offline = !isLocal && player.connectionStatus === 'offline' && !player.isBot;
     const now = useNow(offline);
 
-    let status = '';
-    let statusColor = '';
+    let status = note;
+    let statusColor = '#D9D2FF';
     if (player.isBot) {
         status = t.game_bot;
         statusColor = '#8DFFF4';
@@ -53,7 +55,7 @@ export const PlayerPanel: React.FC<PlayerPanelProps> = ({ player, isLocal, secon
             </svg>
             <div className="placar-info">
                 <div className="nome">{isLocal ? t.wait_you : player.name}</div>
-                {status && <small style={{ color: statusColor }}>{status}</small>}
+                <small style={{ color: statusColor }}>{status}</small>
             </div>
             {active && <span className="placar-seg" style={{ color: hurry ? '#FFB5C8' : '#FFFFFF' }}>{Math.ceil(seconds)}</span>}
         </section>

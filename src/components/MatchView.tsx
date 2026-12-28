@@ -12,6 +12,7 @@ import { PlayerPanel } from '../ui/PlayerPanel';
 import { RemovalShow } from '../ui/RemovalShow';
 import { Scene, TopBar } from '../ui/Scene';
 import { pieceInfo, pieceName, TEAM_LOOK } from '../ui/pieces';
+import { teamWins, winsText } from '../ui/teams';
 import { playSound } from '../ui/sound';
 import { useNow } from '../ui/useNow';
 import { useRemoval } from '../ui/useRemoval';
@@ -32,12 +33,13 @@ export interface MatchViewProps {
     onCell: (row: number, col: number) => void;
     onDiscard: () => void;
     onRestart: () => void;
+    onRoom: () => void;
     onExit: () => void;
 }
 
 export const MatchView: React.FC<MatchViewProps> = ({
     roomId, state, localPlayer, isMyTurn, turnStartedAt, lastMove, canDiscard, notYourTurn,
-    onPick, onCell, onDiscard, onRestart, onExit
+    onPick, onCell, onDiscard, onRestart, onRoom, onExit
 }) => {
     const { t } = useLanguage();
     const { players, board, winner } = state;
@@ -120,10 +122,9 @@ export const MatchView: React.FC<MatchViewProps> = ({
     }
     const alert = notYourTurn ? t.game_notYourTurn : warning;
 
-    const teamName = (team: Player['team']) => {
-        const members = players.filter(p => p.team === team);
-        return members.length === 1 ? members[0].name : fill(t.game_duo, { team: t[`team_${team}`] });
-    };
+    const pairs = players.length === 4;
+    const membersOf = (team: Player['team']) => players.filter(p => p.team === team);
+    const teamName = (team: Player['team']) => (pairs ? t[`team_${team}`] : membersOf(team)[0]?.name ?? '');
     const playerName = (uid: string) => players.find(p => p.uid === uid)?.name ?? '';
 
     let boom: { phrase: string; sub: string } | null = null;
@@ -132,14 +133,23 @@ export const MatchView: React.FC<MatchViewProps> = ({
         boom = removal.team === myTeam
             ? { phrase: fill(t.boom_victim, { name: playerName(removal.playerId) }), sub: t.boom_victimSub }
             // A casa define a frase, assim todos na mesa leem a mesma.
-            : { phrase: fill(t[`boom_${((removal.row + removal.col) % 3) + 1}`], { name: victim }), sub: fill(t.boom_sub, { name: victim }) };
+            : { phrase: fill(t[`boom_${((removal.row + removal.col) % 3) + 1}`], { name: victim }), sub: pairs ? fill(t.boom_subTeam, { team: t[`teamName_${removal.team}`] }) : fill(t.boom_sub, { name: victim }) };
     }
 
     let endMessage = '';
     if (winner) {
         const mine = winner === myTeam;
-        const duo = players.filter(p => p.team === winner).length > 1;
-        endMessage = mine ? (duo ? t.end_teamWon : t.end_youWon) : fill(t.end_otherWon, { name: teamName(winner) });
+        const members = membersOf(winner);
+        const wins = winsText(teamWins(members), t);
+        const team = t[`teamName_${winner}`];
+        const partner = members.find(p => p.uid !== localPlayer?.uid);
+        if (pairs) {
+            endMessage = mine
+                ? fill(t.end_teamWon, { names: fill(t.wait_and, { a: t.wait_you, b: partner?.name ?? '' }), team, wins })
+                : fill(t.end_otherTeamWon, { team, wins });
+        } else {
+            endMessage = mine ? fill(t.end_youWon, { wins }) : fill(t.end_otherWon, { name: teamName(winner), wins });
+        }
     }
 
     // Oponentes na ordem de jogada, a partir de quem joga depois de mim. A dupla fica por último, perto da minha mão.
@@ -149,9 +159,14 @@ export const MatchView: React.FC<MatchViewProps> = ({
         .filter(p => p.uid !== localPlayer?.uid)
         .sort((a, b) => Number(a.team === myTeam) - Number(b.team === myTeam));
 
+    const note = (p: Player) => {
+        if (!pairs) return winsText(p.wins ?? 0, t);
+        return p.team === myTeam && p.uid !== localPlayer?.uid ? t.game_partner : t[`teamName_${p.team}`];
+    };
+
     const panel = (player: Player, isLocal: boolean) => (
         <PlayerPanel
-            player={player} isLocal={isLocal} turnLimit={TURN_SECONDS}
+            player={player} isLocal={isLocal} note={note(player)} turnLimit={TURN_SECONDS}
             seconds={!winner && online && current?.uid === player.uid ? seconds : null}
         />
     );
@@ -160,13 +175,25 @@ export const MatchView: React.FC<MatchViewProps> = ({
     const handBorder = isMyTurn ? 'linear-gradient(100deg, #FF4FC0, #FFD166)' : '#4A3BA8';
 
     return (
-        <Scene className="partida">
+        <Scene className={`partida ${pairs ? 'duplas' : ''}`}>
             <TopBar actions={<button type="button" className="bt i" aria-label={t.game_leave} onClick={() => setLeaving(true)}><Icon name="exit" /></button>}>
                 <span className="lb codigo" style={{ fontSize: 16 }}>{t.lobby_room} {roomId}</span>
             </TopBar>
 
+            {pairs && (
+                <section className="pn times" aria-label={t.wait_wins}>
+                    <h2>{t.wait_wins}</h2>
+                    <div>
+                        <span><strong style={{ color: '#FF8FD6' }}>{teamWins(membersOf('red'))}</strong>{t.teamName_red}</span>
+                        <i aria-hidden="true" />
+                        <span><strong style={{ color: '#8CC6FF' }}>{teamWins(membersOf('blue'))}</strong>{t.teamName_blue}</span>
+                    </div>
+                </section>
+            )}
+
             <div className="rivais">
-                {others.map((p, i) => <div key={p.uid} className={`rival rival-${i}`}>{panel(p, false)}</div>)}
+                {/* No fim de jogo a faixa cobre a parte de baixo: em duplas, fica só o adversário de cima. */}
+                {others.map((p, i) => (pairs && winner && i > 0) ? null : <div key={p.uid} className={`rival rival-${i}`}>{panel(p, false)}</div>)}
             </div>
 
             <GameBoard
@@ -232,7 +259,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
             )}
 
             {winner && !removal && (
-                <GameOver won={winner === myTeam} message={endMessage} onRestart={() => { setGrudge(null); onRestart(); }} onExit={onExit} />
+                <GameOver won={winner === myTeam} message={endMessage} canRestart={!!localPlayer?.isHost} onRoom={onRoom} onRestart={() => { setGrudge(null); onRestart(); }} />
             )}
 
             {!online && !leaving && (

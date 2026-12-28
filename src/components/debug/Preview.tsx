@@ -26,7 +26,7 @@ function initial(count: number, mode: string | null): GameState {
     const board: BoardState = BOARD_MATRIX.map(line => line.map(card => ({ card, owner: null, isLocked: false })));
     teams.forEach(team => START[team].forEach(([r, c]) => { board[r][c].owner = team; }));
     const players: Player[] = teams.map((team, i) => ({
-        id: i + 1, uid: `p${i}`, name: NAMES[i], team, isHost: i === 0, connectionStatus: 'online',
+        id: i + 1, uid: `p${i}`, name: NAMES[i], team, isHost: i === 0, wins: count === 4 ? [2, 1, 2, 1][i] : [2, 1, 0][i], connectionStatus: 'online',
         hand: ['6♦', '10♥', 'K♠', 'J♣', 'J♠', '3♥', 'Q♣'].slice(0, count === 4 ? 6 : 7),
     }));
     if (mode === 'caiu') {
@@ -70,7 +70,7 @@ const Preview: React.FC = () => {
         const hand = player.hand.filter((_, i) => i !== cardIndex).concat(deck.pop() ?? []);
         setState({
             ...state, board, deck, selectedCardIndex: -1,
-            players: state.players.map((p, i) => (i === index ? { ...p, hand } : p)),
+            players: state.players.map((p, i) => ({ ...p, hand: i === index ? hand : p.hand, wins: (p.wins ?? 0) + Number(!!win?.isWin && p.team === player.team) })),
             currentPlayerIndex: (index + 1) % state.players.length,
             winner: win?.isWin ? player.team : null,
             winningCells: win?.isWin ? win.sequence : [],
@@ -93,8 +93,8 @@ const Preview: React.FC = () => {
 
     if (mode === 'espera') {
         const game = {
-            roomId: 'K7M2QX', status: 'waiting', maxPlayers: count, wins: { p0: 2, p1: 1 },
-            players: Object.fromEntries(state.players.map(p => [p.uid, { ...p, status: 'online' }])),
+            roomId: 'K7M2QX', status: 'waiting', maxPlayers: count, wins: Object.fromEntries(state.players.map(p => [p.uid, p.wins])),
+            players: Object.fromEntries(state.players.map(p => [p.uid, { ...p, status: 'online', team: TEAM_NUMBER[p.team] }])),
         } as unknown as FirestoreGame;
         return <WaitingRoom game={game} currentUserUid="p0" onStartGame={() => undefined} onLeaveGame={() => { window.location.href = '/'; }} />;
     }
@@ -111,6 +111,7 @@ const Preview: React.FC = () => {
                 onCell={(r, c) => { if (isMyTurn && state.selectedCardIndex >= 0) play(0, state.selectedCardIndex, r, c); }}
                 onDiscard={() => setState({ ...state, selectedCardIndex: -1, currentPlayerIndex: 1 })}
                 onRestart={() => { setState(initial(count, null)); setLastMove(undefined); setStartedAt(Date.now()); }}
+                onRoom={() => { window.location.href = `/previa?jogadores=${count}&estado=espera`; }}
                 onExit={() => { window.location.href = '/'; }}
             />
             {!isMyTurn && !state.winner && (

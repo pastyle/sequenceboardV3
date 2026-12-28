@@ -81,11 +81,13 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .dupla { position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); align-items: center; gap: 40px; max-width: 1320px; margin: 0 auto; padding: 20px 48px 48px; }
 .ficha { padding: 34px 38px 38px; display: flex; flex-direction: column; gap: 24px; }
 
-.espera { position: relative; z-index: 2; display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; max-width: 1400px; margin: 0 auto; padding: 24px 48px 34px; }
+.espera { position: relative; z-index: 2; display: grid; grid-template-columns: 340px minmax(0, 1fr) 290px; gap: 24px; max-width: 1440px; margin: 0 auto; padding: 24px 48px 34px; }
 .mesa-lugares { position: relative; width: 100%; max-width: 900px; margin: 0 auto; }
 .lugar { position: absolute; width: 23.5%; min-width: 118px; transform: translateX(-50%); padding: 9px 12px 11px; text-align: center; }
 .nome { font: italic 800 24px/1.15 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vitorias { margin-top: 2px; font: italic 800 17px/1.25 var(--display); color: #ffd166; }
+.vitorias { align-self: start; padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
+.vitorias-linha { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+.vitorias-n { font: italic 900 48px/1 var(--display); }
 .recado { position: relative; z-index: 2; min-height: calc(100dvh - 90px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 20px; text-align: center; }
 .aviso { position: fixed; z-index: 95; left: 50%; top: 92px; transform: translateX(-50%); max-width: calc(100vw - 24px); padding: 14px 26px 16px; font: italic 800 18px/1.2 var(--display); text-align: center; }
 .fundo-dialogo { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgba(13,6,54,.7); }
@@ -108,6 +110,15 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .rival-0 { left: 32px; top: 104px; }
 .rival-1 { right: 32px; top: 104px; }
 .rival-2 { left: 32px; bottom: 162px; }
+.duplas .rival-0 { left: auto; right: 32px; }
+.duplas .rival-1 { top: auto; bottom: 162px; }
+.duplas .trocar { right: 50%; bottom: 168px; transform: translateX(50%); }
+.duplas .trocar:hover { transform: translateX(50%) translateY(-3px); }
+.times { position: absolute; z-index: 40; left: 32px; top: 104px; width: min(290px, 25vw); height: 116px; padding: 12px 14px; text-align: center; --b: linear-gradient(100deg, #ff4fc0, #3f9bff); }
+.times h2 { margin: 0; font: 600 15px/1.2 'Open Sans', sans-serif; }
+.times > div { display: flex; align-items: center; justify-content: space-around; font-size: 14px; }
+.times strong { display: block; font: italic 900 46px/1.05 var(--display); }
+.times i { width: 4px; height: 50px; transform: skewX(-14deg); background: rgba(255,255,255,.35); }
 .pe { position: absolute; z-index: 41; left: 32px; right: 32px; bottom: 32px; max-width: 1376px; margin: 0 auto; display: grid; grid-template-columns: minmax(196px, 290fr) minmax(0, 752fr) minmax(196px, 290fr); gap: 22px; }
 .mao { height: 116px; --in: linear-gradient(180deg, #1b1059, #0b0430); }
 .dica { position: absolute; z-index: 2; left: 50%; top: -32px; transform: translateX(-50%); min-width: min(400px, 90%); height: 36px; padding: 0 20px; display: flex; align-items: center; justify-content: center; white-space: nowrap; font: italic 800 18px/1 var(--display); }
@@ -183,6 +194,15 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   .partida .codigo { display: none; }
   .rivais { display: flex; gap: 6px; }
   .rival { position: relative; inset: auto; flex: 1 1 0; width: auto; min-width: 0; }
+  .partida.duplas { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+  .duplas .rival-0, .duplas .rival-1 { inset: auto; }
+  .duplas .trocar, .duplas .trocar:hover { right: 0; bottom: 100%; transform: none; }
+  .times { position: relative; inset: auto; width: auto; height: 40px; padding: 0 12px; }
+  .times h2 { display: none; }
+  .times > div { height: 100%; }
+  .times > div > span { display: flex; align-items: center; gap: 10px; }
+  .times strong { font-size: 26px; }
+  .times i { height: 22px; }
   .placar { height: 60px; gap: 4px; padding: 0 8px; }
   .placar > svg { width: 44px; height: 44px; flex: none; }
   .placar-info small { font-size: 12px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -201,13 +221,15 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 }
 
 @media (min-width: 900px) and (max-height: 700px) {
-  .rival-0, .rival-1 { top: 88px; }
+  .rival-0, .rival-1, .times { top: 88px; }
   .rival .placar, .pe .placar, .reserva, .mao { height: 96px; }
   .placar > svg { width: 78px; height: 78px; }
   .tab { bottom: 120px; }
   .pe { bottom: 14px; }
   .peca { flex-basis: 72px; }
-  .rival-2 { bottom: 122px; }
+  .rival-2, .duplas .rival-1 { bottom: 122px; }
+  .duplas .rival-1 { top: auto; }
+  .times { height: 96px; padding-top: 6px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

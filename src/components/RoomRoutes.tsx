@@ -14,7 +14,7 @@ import { MatchView } from './MatchView';
 /** Lê a sala sem entrar nela. undefined: ainda carregando; null: não existe. */
 function useRoom(code: string): FirestoreGame | null | undefined {
     const [room, setRoom] = useState<{ code: string; game: FirestoreGame | null }>();
-    useEffect(() => subscribeToGame(code, game => setRoom({ code, game })), [code]);
+    useEffect(() => subscribeToGame(code, game => setRoom({ code, game }), () => setRoom({ code, game: null })), [code]);
     return room?.code === code ? room.game : undefined;
 }
 
@@ -59,7 +59,7 @@ const ConnectedGame: React.FC<{ code: string; uid: string }> = ({ code, uid }) =
     const { t } = useLanguage();
     const navigate = useNavigate();
     const { game, leaveGame, startGame, returnToLobby, loading } = useGameConnection(code);
-    const { state, handleCardClick, handleBoardClick, handleDiscard, canDiscard, turnError, localPlayer, isMyTurn } = useGameState(game, uid);
+    const { state, handleCardClick, handleBoardClick, handleDiscard, canDiscard, resetGame, turnError, localPlayer, isMyTurn } = useGameState(game, uid);
     const [notice, setNotice] = useState('');
     const wasAway = useRef<Record<string, boolean>>({});
 
@@ -103,7 +103,7 @@ const ConnectedGame: React.FC<{ code: string; uid: string }> = ({ code, uid }) =
             <MatchView
                 roomId={code} state={state} localPlayer={localPlayer} isMyTurn={isMyTurn}
                 turnStartedAt={game.turnStartedAt} lastMove={game.lastMove} canDiscard={canDiscard} notYourTurn={!!turnError}
-                onPick={handleCardClick} onCell={handleBoardClick} onDiscard={handleDiscard} onRestart={returnToLobby}
+                onPick={handleCardClick} onCell={handleBoardClick} onDiscard={handleDiscard} onRestart={resetGame} onRoom={returnToLobby}
                 onExit={() => navigate('/')}
             />
             {notice && <div className="pn aviso" role="status" style={{ '--b': '#8DFFF4' } as React.CSSProperties}>{notice}</div>}
