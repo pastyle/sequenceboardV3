@@ -46,6 +46,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
     const { t } = useLanguage();
     const { players, board, winner } = state;
     const [view, setView] = useState<BoardView>(() => (window.innerWidth < 900 ? 'cima' : '3d'));
+    const [cameraMoved, setCameraMoved] = useState(false);
+    const [recenter, setRecenter] = useState(0);
     const [hovered, setHovered] = useState<string | null>(null);
     const [warning, setWarning] = useState('');
     const [leaving, setLeaving] = useState(false);
@@ -57,6 +59,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
     if (removal !== seenRemoval) {
         setSeenRemoval(removal);
         if (removal && removal.team === localPlayer?.team) setGrudge(removal);
+        if (removal) setRecenter(recenter + 1); // Com zoom, a explosão poderia ficar fora da tela.
+    }
+    const [seenWinner, setSeenWinner] = useState(winner);
+    if (winner !== seenWinner) {
+        setSeenWinner(winner);
+        setRecenter(recenter + 1);
     }
 
     const current = players[state.currentPlayerIndex];
@@ -207,6 +215,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 winningCells={state.winningCells}
                 onCellClick={handleCell}
                 vista={view}
+                resetCamera={recenter}
+                onCameraMove={setCameraMoved}
                 dimmed={!online}
             />
 
@@ -219,8 +229,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
                         </div>
                         <PieceHand hand={localPlayer.hand} selectedIndex={state.selectedCardIndex} dimmed={!isMyTurn} onPick={handlePick} onHover={setHovered} />
                     </section>
-                    <section className="pn reserva">
-                        <svg aria-hidden="true" width="66" height="70" viewBox="0 0 66 70" style={{ flex: 'none' }}>
+                    <section className={`pn reserva ${cameraMoved ? 'com-camera' : ''}`}>
+                        <svg className="reserva-pilha" aria-hidden="true" width="66" height="70" viewBox="0 0 66 70" style={{ flex: 'none' }}>
                             {[44, 34, 24].map(y => (
                                 <g key={y}>
                                     <path d={`M3 ${y}L33 ${y + 16.7}V${y + 23.7}L3 ${y + 7}Z`} fill="url(#slab-left)" />
@@ -233,6 +243,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
                             <div style={{ font: "italic 900 clamp(24px, 2.6vw, 38px)/1 'Exo 2', sans-serif" }}>{state.deck.length}</div>
                             <div className="suave" style={{ fontSize: 14 }}>{t.game_pieces}</div>
                         </div>
+                        {cameraMoved && (
+                            <button type="button" className="bt i centralizar" aria-label={t.game_viewCenter} title={t.game_viewCenter} onClick={() => setRecenter(recenter + 1)}>
+                                <Icon name="center" />
+                            </button>
+                        )}
                         <button type="button" className="bt i" aria-label={`${t.game_viewLabel}: ${view === '3d' ? t.game_viewTop : t.game_view3d}`} onClick={() => setView(view === '3d' ? 'cima' : '3d')} style={{ width: 104, minHeight: 66, fontSize: 16, whiteSpace: 'normal' }}>
                             {view === '3d' ? t.game_viewTop : t.game_view3d}
                         </button>

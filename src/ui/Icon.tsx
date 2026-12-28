@@ -9,6 +9,7 @@ const PATHS = {
     plus: 'M12 5v14M5 12h14',
     play: 'M7 4l13 8-13 8z',
     copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+    center: 'M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14M12 2v5M12 17v5M2 12h5M17 12h5M12 11.6v.8',
     lock: 'M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3',
 };
 

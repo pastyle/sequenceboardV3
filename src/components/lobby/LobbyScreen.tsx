@@ -1,37 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BOARD_MATRIX } from '../../game/constants';
 import { fill, useLanguage } from '../../i18n';
 import { gameExists, listActiveGames } from '../../services/game';
 import type { FirestoreGame } from '../../types/firebase';
-import type { BoardState, Player, Team } from '../../types/game.types';
-import { FloatingBoard } from '../FloatingBoard';
 import { Icon } from '../../ui/Icon';
 import { Logo, Scene, SettingsButtons } from '../../ui/Scene';
 import { Tower } from '../../ui/Tower';
+import { LobbyBoard } from './LobbyBoard';
 import { seatedPlayers, seatTeams } from './seats';
-
-// Tabuleiro de vitrine: cinco torres rosa em linha e algumas dos rivais.
-const SHOW: Record<Team, number[][]> = {
-    red: [[2, 2], [2, 3], [2, 4], [2, 5], [2, 6], [8, 3]],
-    blue: [[3, 7], [4, 7], [5, 7], [6, 3], [7, 7]],
-    green: [[1, 5], [4, 3], [5, 2], [7, 5], [8, 8]],
-};
-const SHOW_WIN = SHOW.red.slice(0, 5).map(([row, col]) => ({ row, col }));
-const SHOW_PLAYER: Player = { id: 1, name: '', team: 'red', hand: [] };
-
-const Showcase = React.memo(() => {
-    const board: BoardState = useMemo(() => {
-        const cells: BoardState = BOARD_MATRIX.map(line => line.map(card => ({ card, owner: null, isLocked: false })));
-        (Object.keys(SHOW) as Team[]).forEach(team => SHOW[team].forEach(([r, c]) => { cells[r][c].owner = team; }));
-        return cells;
-    }, []);
-    return (
-        <div className="lobby-tab" aria-hidden="true" inert>
-            <FloatingBoard board={board} currentPlayer={SHOW_PLAYER} selectedCard={null} winningCells={SHOW_WIN} onCellClick={() => undefined} />
-        </div>
-    );
-});
 
 const RoomButton: React.FC<{ game: FirestoreGame; onOpen: () => void }> = ({ game, onOpen }) => {
     const { t } = useLanguage();
@@ -94,7 +70,7 @@ export const LobbyScreen: React.FC = () => {
             <div className="lobby-topo"><SettingsButtons /></div>
             <h1 className="lobby-titulo"><Logo /></h1>
             <div className="lobby" style={{ position: 'static' }}>
-                <Showcase />
+                <LobbyBoard />
                 <nav className="lobby-menu" style={{ position: 'relative', zIndex: 2 }}>
                     <button type="button" className="bt p g" onClick={() => navigate('/criar')}><Icon name="plus" />{t.lobby_create}</button>
                     {lastRoom && (
