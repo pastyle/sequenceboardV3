@@ -13,7 +13,7 @@ const pt: Translation = {
     // Peças
     shape_circle: 'Círculo',
     shape_square: 'Quadrado',
-    shape_triangle: 'Triângulo',
+    shape_shield: 'Escudo',
     shape_hexagon: 'Hexágono',
     piece_corner: 'Canto, aceita qualquer peça',
     piece_plus: 'Mais, coloca em qualquer casa livre',
@@ -172,7 +172,7 @@ const en: Translation = {
 
     shape_circle: 'Circle',
     shape_square: 'Square',
-    shape_triangle: 'Triangle',
+    shape_shield: 'Shield',
     shape_hexagon: 'Hexagon',
     piece_corner: 'Corner, takes any piece',
     piece_plus: 'Plus, goes on any free space',
@@ -323,7 +323,7 @@ const es: Translation = {
 
     shape_circle: 'Círculo',
     shape_square: 'Cuadrado',
-    shape_triangle: 'Triángulo',
+    shape_shield: 'Escudo',
     shape_hexagon: 'Hexágono',
     piece_corner: 'Esquina, acepta cualquier pieza',
     piece_plus: 'Más, va en cualquier casilla libre',
