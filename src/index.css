@@ -105,7 +105,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .placar { display: flex; align-items: center; gap: 8px; height: 116px; padding: 0 16px 0 8px; }
 .placar-info { flex: 1; min-width: 0; line-height: 1.25; }
 .placar-info small { display: block; font-size: 14px; }
-.placar-seg { font: italic 900 50px/1 var(--display); }
+.placar > svg { width: 90px; height: 90px; }
+.placar-seg { font: italic 900 42px/1 var(--display); }
 .rival { position: absolute; z-index: 40; width: min(290px, 25vw); }
 .rival-0 { left: 32px; top: 104px; }
 .rival-1 { right: 32px; top: 104px; }
@@ -177,6 +178,11 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   .lista { max-height: none; }
   .dupla { grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 520px; padding: 12px 20px 32px; }
   .espera { grid-template-columns: minmax(0, 1fr); max-width: 700px; padding: 16px 16px 32px; }
+  .pe .placar { padding-right: 10px; gap: 6px; }
+  .pe .placar > svg { width: 58px; height: 58px; }
+  .pe .placar-seg { font-size: 34px; }
+  .pe .placar .nome { font-size: 19px; }
+  .pe .placar-info small { font-size: 13px; line-height: 1.15; }
 }
 
 @media (max-width: 899px) {
@@ -206,7 +212,13 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   .placar { height: 60px; gap: 4px; padding: 0 8px; }
   .placar > svg { width: 44px; height: 44px; flex: none; }
   .placar-info small { font-size: 12px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .placar-seg { font-size: 26px; }
+  .placar-seg, .pe .placar-seg { font-size: 26px; }
+  .pe .placar > svg { width: 44px; height: 44px; }
+  .duplas .rival .placar { padding: 0 5px; gap: 3px; }
+  .duplas .rival .placar > svg { width: 32px; height: 32px; }
+  .duplas .rival .placar .nome { font-size: 15px; }
+  .duplas .rival .placar-info small { font-size: 11px; }
+  .duplas .rival .placar-seg { font-size: 20px; }
   .tab { position: relative; top: 0; bottom: 0; }
   .pe { position: relative; left: 0; right: 0; bottom: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
   .mao { grid-column: 1 / -1; grid-row: 2; height: auto; padding: 40px 8px 12px; }
