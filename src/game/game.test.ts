@@ -159,8 +159,9 @@ describe('start', () => {
 
 describe('monitor', () => {
     const run = (game: FirestoreGame, seconds: number, clock: MonitorClock = {}) => {
-        planMonitorActions(game, 'a', NOW, clock);
-        return planMonitorActions(game, 'a', NOW + seconds * 1000, clock).map(x => x.type);
+        let actions = planMonitorActions(game, 'a', NOW, clock);
+        for (let s = 1; s <= seconds; s++) actions = planMonitorActions(game, 'a', NOW + s * 1000, clock);
+        return actions.map(x => x.type);
     };
 
     it('plays for idle players and bots, never for a player who still has time', () => {
@@ -181,6 +182,18 @@ describe('monitor', () => {
     it('does not trust the clock of other computers', () => {
         const players = { a: player('a'), b: player('b', { lastSeen: NOW - 3_600_000 }) };
         expect(run(makeGame({ players }), 5)).toEqual([]);
+    });
+
+    it('notices a real drop in seconds, but not after this computer was asleep', () => {
+        const game = makeGame();
+        expect(run(game, 15)).toEqual([]);
+        expect(run(game, 16)).toEqual(['offline']);
+
+        const clock: MonitorClock = {};
+        run(game, 3, clock);
+        const awake = NOW + 3_600_000;
+        expect(planMonitorActions(game, 'a', awake, clock)).toEqual([]);
+        expect(planMonitorActions(game, 'a', awake + 5000, clock)).toEqual([]);
     });
 
     it('unblocks a turn that belongs to nobody', () => {

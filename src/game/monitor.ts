@@ -1,7 +1,7 @@
 import type { FirestoreGame } from '../types/firebase';
 import { pickNewHost, realPlayers } from './engine';
 import {
-    BOT_AFTER_MS, BOT_MOVE_DELAY_MS, OFFLINE_AFTER_MS, REMOVE_AFTER_MS, TURN_TIMEOUT_MS
+    BOT_AFTER_MS, BOT_MOVE_DELAY_MS, OFFLINE_AFTER_MS, REMOVE_AFTER_MS, SUSPENDED_AFTER_MS, TURN_TIMEOUT_MS
 } from './config';
 
 export type MonitorAction =
@@ -22,6 +22,16 @@ const age = (clock: MonitorClock, key: string, value: unknown, now: number): num
     return now - clock[key].since;
 };
 
+/**
+ * After this browser was paused (computer asleep, tab frozen) the last known data is
+ * old, so the pause must not count as silence from the other players.
+ */
+const skipPause = (clock: MonitorClock, now: number) => {
+    const gap = clock.lastCheck ? now - clock.lastCheck.since : 0;
+    if (gap > SUSPENDED_AFTER_MS) Object.values(clock).forEach(entry => { entry.since += gap; });
+    clock.lastCheck = { value: null, since: now };
+};
+
 /** Decides what any connected player should do to keep the game moving. */
 export const planMonitorActions = (
     game: FirestoreGame,
@@ -32,6 +42,7 @@ export const planMonitorActions = (
     const players = realPlayers(game);
     if (!players[myUid]) return [];
 
+    skipPause(clock, now);
     const actions: MonitorAction[] = [];
     const playing = game.status === 'playing' && !game.winnerTeam;
 

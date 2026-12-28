@@ -7,6 +7,7 @@ import { isValidMove } from '../game/rules';
 import { toBoardState, teamFromNumber } from '../game/engine';
 import { planMonitorActions, type MonitorAction, type MonitorClock } from '../game/monitor';
 import * as gameService from '../services/game';
+import { steadyInterval } from '../utils/steady-interval';
 import { hasAnyValidMove } from '../utils/move-detection';
 
 const INITIAL_PLAYERS: Player[] = [
@@ -229,7 +230,7 @@ export function useGameState(game?: FirestoreGame | null, currentUserUid?: strin
         const clock: MonitorClock = {};
         const running = new Set<string>();
 
-        const intervalId = setInterval(() => {
+        return steadyInterval(() => {
             const current = gameRef.current;
             if (!current || current.roomId !== roomId) return;
             planMonitorActions(current, currentUserUid, Date.now(), clock).forEach((action) => {
@@ -241,8 +242,6 @@ export function useGameState(game?: FirestoreGame | null, currentUserUid?: strin
                     .finally(() => running.delete(key));
             });
         }, 1000);
-
-        return () => clearInterval(intervalId);
     }, [roomId, currentUserUid]);
 
     useEffect(() => {

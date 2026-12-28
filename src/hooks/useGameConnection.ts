@@ -11,6 +11,7 @@ import {
     updateHeartbeat,
     setPlayerOffline
 } from '../services/game';
+import { steadyInterval } from '../utils/steady-interval';
 import { useAuth } from './useAuth';
 
 export const useGameConnection = (initialRoomId: string | null = null) => {
@@ -44,14 +45,17 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
         // 1. Send initial heartbeat
         beat();
 
-        // 2. Setup interval for every 5s
-        const intervalId = setInterval(beat, 5000);
+        // 2. Repeat every 5s, also in a background tab, and as soon as the tab is shown again
+        const stopBeating = steadyInterval(beat, 5000);
+        const onVisibilityChange = () => { if (!document.hidden) beat(); };
+        document.addEventListener('visibilitychange', onVisibilityChange);
 
         // 3. Handle tab close / refresh
         window.addEventListener('beforeunload', goOffline);
 
         return () => {
-            clearInterval(intervalId);
+            stopBeating();
+            document.removeEventListener('visibilitychange', onVisibilityChange);
             window.removeEventListener('beforeunload', goOffline);
             // Also mark offline on unmount (e.g. navigation away)
             goOffline();
