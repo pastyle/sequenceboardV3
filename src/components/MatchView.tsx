@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { GameState, Player } from '../types/game.types';
 import type { Move } from '../types/firebase';
 import { isValidMove } from '../game/rules';
@@ -28,6 +28,7 @@ export interface MatchViewProps {
     lastMove?: Move;
     canDiscard: boolean;
     notYourTurn: boolean;
+    canRestart: boolean;
     onPick: (index: number) => void;
     onCell: (row: number, col: number) => void;
     onDiscard: () => void;
@@ -36,7 +37,7 @@ export interface MatchViewProps {
 }
 
 export const MatchView: React.FC<MatchViewProps> = ({
-    roomId, state, localPlayer, isMyTurn, turnStartedAt, lastMove, canDiscard, notYourTurn,
+    roomId, state, localPlayer, isMyTurn, turnStartedAt, lastMove, canDiscard, notYourTurn, canRestart,
     onPick, onCell, onDiscard, onRestart, onExit
 }) => {
     const { t } = useLanguage();
@@ -58,12 +59,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
     const current = players[state.currentPlayerIndex];
     const now = useNow(!winner);
     const seconds = turnStartedAt ? Math.min(TURN_SECONDS, Math.max(0, TURN_SECONDS - (now - turnStartedAt) / 1000)) : TURN_SECONDS;
-
-    const towers = useMemo(() => {
-        const count = { red: 0, blue: 0, green: 0 };
-        board.forEach(line => line.forEach(cell => { if (cell.owner) count[cell.owner]++; }));
-        return count;
-    }, [board]);
 
     // ----- Sons -----
     const wholeSecond = Math.ceil(seconds);
@@ -157,7 +152,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
     const panel = (player: Player, isLocal: boolean) => (
         <PlayerPanel
-            player={player} isLocal={isLocal} towers={towers[player.team]} turnLimit={TURN_SECONDS}
+            player={player} isLocal={isLocal} turnLimit={TURN_SECONDS}
             seconds={!winner && online && current?.uid === player.uid ? seconds : null}
         />
     );
@@ -175,18 +170,17 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 {others.map((p, i) => <div key={p.uid} className={`rival rival-${i}`}>{panel(p, false)}</div>)}
             </div>
 
-            <div className="tab" style={{ opacity: online ? 1 : 0.35 }}>
-                <GameBoard
-                    board={board}
-                    currentPlayer={localPlayer ?? current}
-                    selectedCard={selected}
-                    previewCard={winner ? null : hovered}
-                    lastMove={lastMove}
-                    winningCells={state.winningCells}
-                    onCellClick={handleCell}
-                    vista={view}
-                />
-            </div>
+            <GameBoard
+                board={board}
+                currentPlayer={localPlayer ?? current}
+                selectedCard={selected}
+                previewCard={winner ? null : hovered}
+                lastMove={lastMove}
+                winningCells={state.winningCells}
+                onCellClick={handleCell}
+                vista={view}
+                dimmed={!online}
+            />
 
             {!winner && localPlayer && (
                 <div className="pe">
@@ -239,7 +233,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
             )}
 
             {winner && !removal && (
-                <GameOver won={winner === myTeam} message={endMessage} canRestart={!!localPlayer?.isHost} onRestart={() => { setGrudge(null); onRestart(); }} onExit={onExit} />
+                <GameOver won={winner === myTeam} message={endMessage} canRestart={canRestart} onRestart={() => { setGrudge(null); onRestart(); }} onExit={onExit} />
             )}
 
             {!online && !leaving && (

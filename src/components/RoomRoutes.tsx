@@ -58,7 +58,10 @@ export const GameRoute: React.FC<{ uid: string }> = ({ uid }) => {
 const ConnectedGame: React.FC<{ code: string; uid: string }> = ({ code, uid }) => {
     const { t } = useLanguage();
     const navigate = useNavigate();
-    const { game, leaveGame, startGame, loading } = useGameConnection(code);
+    const connection = useGameConnection(code);
+    const { game, leaveGame, startGame, loading } = connection;
+    // Volta todos para a sala de espera da mesma sala. A função vem da frente BACK (feat/back); sem ela, o anfitrião recomeça direto.
+    const returnToLobby = (connection as { returnToLobby?: () => Promise<void> }).returnToLobby;
     const { state, handleCardClick, handleBoardClick, handleDiscard, canDiscard, resetGame, turnError, localPlayer, isMyTurn } = useGameState(game, uid);
     const [notice, setNotice] = useState('');
     const wasAway = useRef<Record<string, boolean>>({});
@@ -103,7 +106,7 @@ const ConnectedGame: React.FC<{ code: string; uid: string }> = ({ code, uid }) =
             <MatchView
                 roomId={code} state={state} localPlayer={localPlayer} isMyTurn={isMyTurn}
                 turnStartedAt={game.turnStartedAt} lastMove={game.lastMove} canDiscard={canDiscard} notYourTurn={!!turnError}
-                onPick={handleCardClick} onCell={handleBoardClick} onDiscard={handleDiscard} onRestart={resetGame}
+                onPick={handleCardClick} onCell={handleBoardClick} onDiscard={handleDiscard} canRestart={!!returnToLobby || !!localPlayer.isHost} onRestart={returnToLobby ?? resetGame}
                 onExit={() => navigate('/')}
             />
             {notice && <div className="pn aviso" role="status" style={{ '--b': '#8DFFF4' } as React.CSSProperties}>{notice}</div>}
