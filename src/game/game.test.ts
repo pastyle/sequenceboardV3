@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FirestoreGame, FirestorePlayer } from '../types/firebase';
-import { applyDiscard, applyMove, nextTurnUid, pickNewHost, planStart, toBoardState } from './engine';
+import { applyDiscard, applyMove, nextTurnUid, pickNewHost, planPairs, planStart, toBoardState } from './engine';
 import { calculateBotMove } from './bot';
 import { planMonitorActions, type MonitorClock } from './monitor';
 import { hasAnyValidMove } from '../utils/move-detection';
@@ -61,12 +61,52 @@ describe('moves', () => {
 });
 
 describe('winning', () => {
-    it('ends on the first sequence and counts the win for the whole team', () => {
-        const base = makeGame({ board: boardWith({ 11: 'red', 12: 'red', 13: 'red', 14: 'red' }), wins: { a: 2, b: 1 } });
-        base.players.c = player('c', { team: 1, color: 'red' });
-        const result = applyMove(base, 'a', { row: 1, col: 5, card: 'J♣' }, NOW);
-        expect(result).toMatchObject({ winnerTeam: 1, status: 'finished', wins: { a: 3, b: 1, c: 1 } });
+    const oneAway = boardWith({ 11: 'red', 12: 'red', 13: 'red', 14: 'red' });
+
+    it('ends on the first sequence and counts the win for the player', () => {
+        const game = makeGame({ board: oneAway, wins: { a: 2, b: 1 } });
+        const result = applyMove(game, 'a', { row: 1, col: 5, card: 'J♣' }, NOW);
+        expect(result).toMatchObject({ winnerTeam: 1, status: 'finished', wins: { a: 3, b: 1 } });
+        expect(result.teamWins).toBeUndefined();
         expect(result.winningSequence).toHaveLength(5);
+    });
+
+    it('counts the win for the team with four players', () => {
+        const game = makeGame({ board: oneAway, teamWins: { blue: 2 }, turnOrder: ['a', 'b', 'c', 'd'] });
+        game.players.c = player('c', { team: 1, color: 'red' });
+        game.players.d = player('d', { team: 2, color: 'blue' });
+        const result = applyMove(game, 'a', { row: 1, col: 5, card: 'J♣' }, NOW);
+        expect(result.teamWins).toEqual({ red: 1, blue: 2 });
+        expect(result.wins).toBeUndefined();
+    });
+});
+
+describe('pairs', () => {
+    const room = (teams: Record<string, number | undefined>) => makeGame({
+        status: 'waiting',
+        players: Object.fromEntries(Object.entries(teams).map(([uid, team]) =>
+            [uid, player(uid, team ? { team, color: ['', 'red', 'blue', 'green'][team] } : {})]))
+    });
+
+    it('only exist with four players', () => {
+        expect(planPairs(room({ a: 1, b: 2, c: 1 }))).toBeNull();
+        const drawn = planPairs(room({ a: undefined, b: undefined, c: undefined, d: undefined }))!;
+        expect(drawn.redrawn).toBe(true);
+        expect(Object.values(drawn.teams).sort()).toEqual([1, 1, 2, 2]);
+    });
+
+    it('give a newcomer the free seat and move nobody else', () => {
+        expect(planPairs(room({ a: 1, b: 2, c: 1, e: undefined })))
+            .toEqual({ teams: { a: 1, b: 2, c: 1, e: 2 }, redrawn: false });
+        // Coming from a three-player game there were no pairs to keep
+        expect(planPairs(room({ a: 1, b: 2, c: 3, e: undefined }))!.redrawn).toBe(true);
+    });
+
+    it('survive a rematch, with teams taking turns', () => {
+        const start = planStart(room({ a: 1, b: 1, c: 2, d: 2 }));
+        expect(start.newPairs).toBe(false);
+        expect(['a', 'b', 'c', 'd'].map(uid => start.players[uid].team)).toEqual([1, 1, 2, 2]);
+        expect(start.turnOrder.map(uid => start.players[uid].team)).toEqual([1, 2, 1, 2]);
     });
 });
 
