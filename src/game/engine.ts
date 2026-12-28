@@ -29,6 +29,7 @@ export interface TurnUpdate {
     winningSequence?: Position[];
     status?: 'finished';
     wins?: Record<string, number>;
+    teamWins?: FirestoreGame['teamWins'];
 }
 
 /** A write to a player who already left can leave an entry without a name. Those are not players. */
@@ -137,9 +138,13 @@ export const applyMove = (
             update.winnerTeam = TEAM_NUMBERS[team];
             update.winningSequence = sequence.map(({ row: r, col: c }) => ({ r, c }));
             update.status = 'finished';
-            update.wins = { ...game.wins };
-            for (const [winnerUid, p] of Object.entries(realPlayers(game))) {
-                if (playerTeam(p) === team) update.wins[winnerUid] = (update.wins[winnerUid] ?? 0) + 1;
+            const winners = Object.entries(realPlayers(game)).filter(([, p]) => playerTeam(p) === team);
+            if (getTurnOrder(game).length === 4) {
+                const color = team as 'red' | 'blue';
+                update.teamWins = { ...game.teamWins, [color]: (game.teamWins?.[color] ?? 0) + 1 };
+            } else {
+                update.wins = { ...game.wins };
+                for (const [winnerUid] of winners) update.wins[winnerUid] = (update.wins[winnerUid] ?? 0) + 1;
             }
         }
     }
@@ -173,7 +178,39 @@ export const applyDiscard = (
     return { ...swapCard(game, hand, card), ...turn };
 };
 
+/**
+ * Teams for a room with four players, or null with fewer. When only one seat
+ * changed hands the other three stay where they are; otherwise it is a new draw.
+ */
+export const planPairs = (game: FirestoreGame): { teams: Record<string, number>; redrawn: boolean } | null => {
+    const players = realPlayers(game);
+    const uids = Object.keys(players);
+    if (uids.length !== 4) return null;
+
+    const inTeam = (team: number) => uids.filter(uid => players[uid].team === team);
+    const red = inTeam(1);
+    const blue = inTeam(2);
+    const redrawn = red.length + blue.length < 3 || red.length > 2 || blue.length > 2;
+    if (redrawn) {
+        return { teams: Object.fromEntries(shuffle(uids).map((uid, i) => [uid, (i % 2) + 1])), redrawn };
+    }
+    const openTeam = red.length < 2 ? 1 : 2;
+    return {
+        teams: Object.fromEntries(uids.map(uid => [uid, red.includes(uid) ? 1 : blue.includes(uid) ? 2 : openTeam])),
+        redrawn
+    };
+};
+
+/** The two pairs of a four-player room, for the screens. Null when the room is not playing in pairs. */
+export const getPairs = (game: FirestoreGame): { red: FirestorePlayer[]; blue: FirestorePlayer[] } | null => {
+    const players = Object.values(realPlayers(game));
+    const red = players.filter(p => p.color === 'red');
+    const blue = players.filter(p => p.color === 'blue');
+    return players.length === 4 && red.length === 2 && blue.length === 2 ? { red, blue } : null;
+};
+
 export interface GameStart {
+    newPairs: boolean; // Four players in freshly drawn teams: the team score starts over
     turnOrder: string[];
     deck: string[];
     players: Record<string, { team: number; color: Team; hand: string[] }>;
@@ -187,15 +224,13 @@ export const planStart = (game: FirestoreGame): GameStart => {
     if (count < 2 || count > 4) throw new GameRuleError(`Invalid player count: ${count}`);
 
     const teamCount = count === 3 ? 3 : 2;
+    const pairs = planPairs(game);
     const byTeam: string[][] = Array.from({ length: teamCount }, (_, i) =>
-        uids.filter(uid => players[uid].color && players[uid].team === i + 1)
+        uids.filter(uid => pairs ? pairs.teams[uid] === i + 1 : players[uid].color && players[uid].team === i + 1)
     );
     const teams = byTeam.every(members => members.length === count / teamCount)
         ? byTeam.map(shuffle)
-        : shuffle(uids).reduce<string[][]>((acc, uid, i) => {
-            acc[i % teamCount].push(uid);
-            return acc;
-        }, Array.from({ length: teamCount }, () => []));
+        : shuffle(uids).map(uid => [uid]);
 
     // Alternate teams: red, blue, (green), red, blue...
     const turnOrder = Array.from({ length: count }, (_, i) => teams[i % teamCount][Math.floor(i / teamCount)]);
@@ -203,6 +238,7 @@ export const planStart = (game: FirestoreGame): GameStart => {
     const handSize = count <= 3 ? 7 : 6;
 
     return {
+        newPairs: !!pairs?.redrawn,
         turnOrder,
         players: Object.fromEntries(turnOrder.map((uid, i) => {
             const team = (i % teamCount) + 1;

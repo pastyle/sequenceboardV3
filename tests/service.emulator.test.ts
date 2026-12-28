@@ -14,7 +14,7 @@ vi.hoisted(() => {
 import { auth, db } from '../src/lib/firebase/config';
 import * as service from '../src/services/game';
 import { calculateBotMove } from '../src/game/bot';
-import { toBoardState } from '../src/game/engine';
+import { getPairs, toBoardState } from '../src/game/engine';
 import type { FirestoreGame } from '../src/types/firebase';
 
 // One signed-in browser: "me" is the real user, "bob" is written on their behalf like a bot would be
@@ -125,4 +125,31 @@ it('draft rules keep outsiders from changing or deleting a game', async () => {
     await expect(updateDoc(doc(db, 'games', roomId), { status: 'finished' })).rejects.toThrow();
     await expect(deleteDoc(doc(db, 'games', roomId))).rejects.toThrow();
     await expect(setDoc(doc(db, 'games', 'OTHER1'), { roomId: 'OTHER1', status: 'waiting', players: { x: {} } })).rejects.toThrow();
+});
+
+it('shows the pairs in the waiting room and keeps them when one person is replaced', async () => {
+    const roomId = await service.createGame(me, 'Me', 4);
+    const join = async (name: string) => {
+        const uid = await asNewUser();
+        await service.joinGame(roomId, uid, name);
+        return uid;
+    };
+    await join('Two');
+    await join('Three');
+    expect(getPairs(await read(roomId))).toBeNull();
+    const fourth = await join('Four');
+    const before = await read(roomId);
+    expect(getPairs(before)).not.toBeNull();
+
+    await service.leaveGame(roomId, fourth);
+    expect(getPairs(await read(roomId))).toBeNull();
+    const fifth = await join('Five');
+    const after = await read(roomId);
+    expect(after.players[fifth].color).toBe(before.players[fourth].color);
+
+    await service.startGame(roomId);
+    const started = await read(roomId);
+    for (const uid of Object.keys(after.players)) {
+        expect(started.players[uid].color).toBe(after.players[uid].color);
+    }
 });

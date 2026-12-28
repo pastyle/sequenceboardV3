@@ -53,7 +53,9 @@ export interface FirestoreGame {
     turnOrder?: string[];
     winnerTeam?: number | string;
     winningSequence?: Position[];
-    wins?: Record<string, number>; // Games won in this room by playerUid; survives rematches
+    // Games won in this room; both survive rematches
+    wins?: Record<string, number>; // By playerUid, games with 2 or 3 players
+    teamWins?: { red?: number; blue?: number }; // Games with 4 players
 
     // Lobby
     isPrivate?: boolean;

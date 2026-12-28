@@ -18,7 +18,7 @@ import type { FirestoreGame, GameStatus, FirestorePlayer } from '../types/fireba
 import { ABANDONED_ROOM_MS } from '../game/config';
 import { calculateBotMove } from '../game/bot';
 import {
-    applyDiscard, applyMove, GameRuleError, isRealPlayer, nextTurnUid, pickNewHost, planStart,
+    applyDiscard, applyMove, GameRuleError, isRealPlayer, nextTurnUid, pickNewHost, planPairs, planStart, teamFromNumber,
     playerTeam, realPlayers, toBoardState, type TurnUpdate
 } from '../game/engine';
 import { checkPassword, hashPassword } from './password';
@@ -189,6 +189,7 @@ export const startGame = (roomId: string): Promise<void> =>
             winningSequence: deleteField(),
             lastMove: deleteField()
         };
+        if (start.newPairs) updates.teamWins = deleteField();
         Object.entries(start.players).forEach(([uid, { team, color, hand }]) => {
             updates[`players.${uid}.team`] = team;
             updates[`players.${uid}.color`] = color;
@@ -261,7 +262,24 @@ export const joinGame = async (roomId: string, playerUid: string, playerName: st
         };
         return { [`players.${playerUid}`]: newPlayer };
     });
+
+    // startGame does this too, so a failure here must not undo the join
+    await assignPairs(roomId).catch(err => console.error('Failed to assign teams', err));
 };
+
+/** Sets the teams as soon as the fourth player is in the waiting room. */
+const assignPairs = (roomId: string): Promise<void> =>
+    updateGame(roomId, (game) => {
+        const pairs = game.status === 'waiting' ? planPairs(game) : null;
+        if (!pairs) return null;
+        const updates: Record<string, unknown> = pairs.redrawn ? { teamWins: deleteField() } : {};
+        Object.entries(pairs.teams).forEach(([uid, team]) => {
+            if (game.players[uid].team === team && game.players[uid].color) return;
+            updates[`players.${uid}.team`] = team;
+            updates[`players.${uid}.color`] = teamFromNumber(team);
+        });
+        return Object.keys(updates).length > 0 ? updates : null;
+    });
 
 /**
  * Leaves the room. During a game the seat stays and a bot plays it, so the
