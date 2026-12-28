@@ -3,11 +3,19 @@ import type { BoardState, CellPosition, Team } from '../../types/game.types';
 import type { Director, SceneState, Shot, ValidMove } from './engine';
 import { TEAM_ORDER } from './theme';
 
-/** Uma partida inventada, em ciclo, filmada em planos curtos. Tudo roda no navegador, sem Firebase. */
+/** Uma partida inventada, em ciclo, filmada num único plano contínuo. Tudo roda no navegador, sem Firebase. */
 
 type Cell = readonly [row: number, col: number];
 interface Beat { at: number; run: () => void }
-interface Take { seconds: number; from: Shot; to: Shot; beats: Beat[] }
+
+/** Segundos que a câmera leva para alcançar o destino. Menor que isso, o movimento fica brusco. */
+const DRIFT = 1.1;
+/** Balanço lento do giro, em graus e em segundos por volta. Não recomeça de uma partida para a outra. */
+const SWAY = 17;
+const SWAY_SECONDS = 38;
+/** A mesma pose da vista 3D da partida, para a entrada emendar com o tabuleiro reserva. */
+const WIDE = { zoom: 1, tilt: 33.9, x: 0, z: 0 };
+type Aim = typeof WIDE;
 
 /** Onde a sequência vencedora de cada rodada acontece: início e direção. */
 const LINES: readonly { start: Cell; step: Cell }[] = [
@@ -18,16 +26,18 @@ const LINES: readonly { start: Cell; step: Cell }[] = [
 ];
 
 const isCorner = (r: number, c: number) => (r === 0 || r === 9) && (c === 0 || c === 9);
-const smooth = (t: number) => t * t * (3 - 2 * t);
 /** Centro da casa no mundo 3D. */
 const spot = ([r, c]: Cell) => ({ x: c - 4.5, z: r - 4.5 });
 
 export class Showcase implements Director {
     private readonly push: (state: SceneState) => void;
     private round = 0;
-    private takes: Take[] = [];
-    private take = 0;
+    private beats: Beat[] = [];
     private time = 0;
+    private clock = 0;
+    private aim: Aim = { ...WIDE };
+    private near: Aim = { ...WIDE };
+    private eye: Aim = { ...WIDE };
     private beat = 0;
 
     private owners: (Team | null)[] = [];
@@ -44,18 +54,17 @@ export class Showcase implements Director {
     /** Chamado a cada quadro com o tempo que passou. Avança a partida e devolve a câmera. */
     frame(seconds: number): Shot {
         this.time += seconds;
-        let take = this.takes[this.take];
-        while (this.beat < take.beats.length && take.beats[this.beat].at <= this.time) take.beats[this.beat++].run();
-        if (this.time >= take.seconds) {
-            this.time = 0;
-            this.beat = 0;
-            this.take++;
-            if (this.take >= this.takes.length) { this.round++; this.film(); }
-            take = this.takes[this.take];
+        this.clock += seconds;
+        while (this.beat < this.beats.length && this.beats[this.beat].at <= this.time) this.beats[this.beat++].run();
+        if (this.beat >= this.beats.length) { this.round++; this.film(); }
+        // A câmera persegue o destino em dois passos: arranca e para devagar, e nunca pula.
+        const k = 1 - Math.exp(-seconds / DRIFT);
+        for (const key of ['zoom', 'tilt', 'x', 'z'] as const) {
+            this.near[key] += (this.aim[key] - this.near[key]) * k;
+            this.eye[key] += (this.near[key] - this.eye[key]) * k;
         }
-        const k = smooth(Math.min(1, this.time / take.seconds));
-        const mix = (key: keyof Shot) => take.from[key] + (take.to[key] - take.from[key]) * k;
-        return { zoom: mix('zoom'), tilt: mix('tilt'), turn: mix('turn'), x: mix('x'), z: mix('z') };
+        const wake = 1 - Math.exp(-this.clock / 3);
+        return { ...this.eye, turn: 45 + SWAY * wake * Math.sin(this.clock / SWAY_SECONDS * 2 * Math.PI) };
     }
 
     /** Cena parada, para quem pediu menos movimento. */
@@ -72,7 +81,7 @@ export class Showcase implements Director {
         this.valid = new Array<ValidMove>(100).fill(null);
         this.win = [];
         this.last = undefined;
-        this.take = this.time = this.beat = 0;
+        this.time = this.beat = 0;
 
         const n = this.round;
         const team = (k: number) => TEAM_ORDER[(n + k) % 3];
@@ -84,54 +93,36 @@ export class Showcase implements Director {
         const [a, b, c, d] = this.line.filter((_, i) => i !== gap);
         const heart = spot(this.line[2]);
         const goal = spot(target);
-        // A cada rodada a câmera gira para o outro lado.
-        const side = n % 2 ? -1 : 1;
-        const shot = (zoom: number, tilt: number, turn: number, x = 0, z = 0): Shot => ({ zoom, tilt, turn: 45 + turn * side, x, z });
-        const beats = (from: number, gapSeconds: number, ...runs: (() => void)[]) => runs.map((run, i) => ({ at: from + i * gapSeconds, run }));
+        const look = (zoom: number, tilt: number, at = { x: 0, z: 0 }) => () => { this.aim = { zoom, tilt, x: at.x, z: at.z }; };
         const place = (cell: Cell, owner: Team) => () => this.play(cell, owner);
         const extra = (owner: Team, near?: { x: number; z: number }) => () => { this.fill(owner, near); this.send(); };
+        const half = { x: goal.x * 0.6, z: goal.z * 0.6 };
 
-        this.takes = [
-            { // Abertura: o tabuleiro inteiro, com as primeiras torres
-                seconds: 5, from: shot(0.86, 38, -20), to: shot(1.12, 32, 8),
-                beats: [{ at: 0, run: () => this.send() }, ...beats(0.7, 0.5, place(a, winner), extra(rival), extra(third), extra(winner), extra(rival), place(b, winner), extra(third), extra(rival))],
-            },
-            { // Close rente ao chão, andando de lado
-                seconds: 3.4, from: shot(2.3, 25, -14, heart.x - 1.6, heart.z + 1), to: shot(2.5, 27, 4, heart.x + 1.2, heart.z - 0.8),
-                beats: beats(0.5, 0.8, extra(third, heart), place(c, winner), extra(rival, heart)),
-            },
-            { // Quase de cima, girando
-                seconds: 3, from: shot(1.35, 68, 26, 0.8, 0.4), to: shot(1.6, 60, -2, heart.x * 0.5, heart.z * 0.5),
-                beats: beats(0.4, 0.55, extra(third), extra(winner), extra(rival), extra(third)),
-            },
-            { // O rival fecha o caminho
-                seconds: 2.6, from: shot(1.7, 34, 12, goal.x, goal.z), to: shot(2.2, 30, 4, goal.x, goal.z),
-                beats: [
-                    { at: 0.3, run: place(d, winner) },
-                    { at: 1.1, run: place(target, rival) },
-                    { at: 2, run: () => this.light(target, 'remove') },
-                ],
-            },
-            { // Raio: a torre voa
-                seconds: 3.5, from: shot(1.45, 31, 6, goal.x * 0.7, goal.z * 0.7), to: shot(1.2, 34, -8, goal.x * 0.4, goal.z * 0.4),
-                beats: [{ at: 0.45, run: () => this.strike(target) }],
-            },
-            { // Close na casa que falta
-                seconds: 2.4, from: shot(2.9, 28, -10, goal.x, goal.z), to: shot(2.3, 30, 2, goal.x, goal.z),
-                beats: [
-                    { at: 0.2, run: () => this.light(target, 'place') },
-                    { at: 1.4, run: () => { this.win = this.line.map(([row, col]) => ({ row, col })); this.play(target, winner); } },
-                ],
-            },
-            { // Cinco em linha: a câmera contorna e se afasta
-                seconds: 6, from: shot(2, 27, 24, heart.x, heart.z), to: shot(1, 35, -16),
-                beats: [],
-            },
-            { // Tabuleiro limpo, para recomeçar do mesmo ponto da abertura
-                seconds: 1.6, from: shot(1, 35, -16), to: { ...shot(0.86, 38, -20), turn: 45 + 20 * side },
-                beats: [{ at: 0.1, run: () => this.clear() }],
-            },
+        const script: [at: number, run: () => void][] = [
+            // O tabuleiro inteiro, com as primeiras torres
+            [0, () => this.send()],
+            [0.6, place(a, winner)], [1.3, extra(rival)], [2, extra(third)], [2.7, extra(winner)], [3.4, extra(rival)],
+            // Chega perto da linha que vai nascer
+            [3, look(1.6, 31, heart)],
+            [4.1, extra(third)], [4.8, place(b, winner)], [5.5, extra(rival, heart)], [6.2, extra(third, heart)],
+            [6.9, place(c, winner)], [7.6, extra(rival, heart)], [8.3, extra(third)],
+            // O rival fecha o caminho
+            [8, look(1.95, 30, goal)],
+            [9, place(d, winner)], [10.2, place(target, rival)],
+            // Abre espaço para o raio, e a torre voa
+            [10.6, look(1.4, 34, half)],
+            [11.4, () => this.light(target, 'remove')], [12.6, () => this.strike(target)],
+            // Volta para a casa que falta
+            [14.6, look(2.05, 30, goal)],
+            [15.6, () => this.light(target, 'place')],
+            [17.2, () => { this.win = this.line.map(([row, col]) => ({ row, col })); this.play(target, winner); }],
+            // Cinco em linha: afasta devagar, e as torres saem para a próxima partida
+            [18.6, look(1.5, 33, heart)], [20.6, look(WIDE.zoom, WIDE.tilt)],
+            [22.6, () => { this.win = []; this.last = undefined; this.send(); }],
+            ...Array.from({ length: 19 }, (_, i): [number, () => void] => [22.8 + i * 0.09, () => this.leave(i)]),
+            [25.2, () => undefined],
         ];
+        this.beats = script.map(([at, run]) => ({ at, run })).sort((p, q) => p.at - q.at);
     }
 
     private set([r, c]: Cell, owner: Team | null) { this.owners[r * 10 + c] = owner; }
@@ -155,11 +146,16 @@ export class Showcase implements Director {
         this.send();
     }
 
-    private clear() {
-        this.owners.fill(null);
-        this.win = [];
-        this.last = undefined;
-        this.send();
+    /** Uma diagonal do tabuleiro se despede por vez. */
+    private leave(diagonal: number) {
+        let changed = false;
+        for (let r = 0; r < 10; r++) {
+            const c = diagonal - r;
+            if (c < 0 || c > 9 || !this.owners[r * 10 + c]) continue;
+            this.owners[r * 10 + c] = null;
+            changed = true;
+        }
+        if (changed) this.send();
     }
 
     /** Põe uma torre numa casa livre qualquer, sem invadir a sequência nem fechar outra. */

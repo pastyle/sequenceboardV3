@@ -757,7 +757,7 @@ export class BoardEngine {
             this.aim(tilt, turn);
             this.ppu = fit * shot.zoom;
             focusX = shot.x * this.right.x + shot.z * this.right.z;
-            focusY = shot.x * this.up.x + shot.z * this.up.z;
+            focusY += shot.x * this.up.x + shot.z * this.up.z;
         }
 
         const k = this.ppu * PX;
@@ -945,7 +945,8 @@ export class BoardEngine {
             if (t >= 1) this.viewAt = -1; else busy = true;
         }
         const t = this.removal ? (now - this.removal.start) / REMOVAL_MS : 1;
-        const force = this.options.decorative ? 0.5 : 1;
+        // Na tela inicial a câmera é um movimento só, sem tranco.
+        const force = this.options.decorative ? 0 : 1;
         this.placeCamera(track(t, SHAKE_X) * force, track(t, SHAKE_Y) * force, track(t, SHAKE_ROLL) * force);
         this.animateRemoval(now);
         busy = this.animateTowers(now) || busy || !!this.removal;

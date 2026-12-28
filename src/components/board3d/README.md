@@ -38,12 +38,12 @@ Roda do mouse ou pinça dá zoom (1x a 3x), arrastar move. O limite mantém o ta
 <BoardDemo insets={{ top: 150, bottom: 30, left: 340, right: 310 }} onReady={() => setReady(true)} />
 ```
 
-Joga sozinho em ciclos de uns 27 segundos, sem Firebase. O roteiro e os cortes de câmera estão em `showcase.ts`.
+Joga sozinho em ciclos de uns 25 segundos, sem Firebase. O roteiro está em `showcase.ts`.
 
 - É só enfeite: não recebe toque, foco nem rolagem, e some para leitores de tela.
 - `onReady` vem depois do primeiro quadro desenhado. Sem WebGL ele não vem: mantenha o tabuleiro reserva até lá.
 - Para com a aba escondida ou fora da tela. Com movimento reduzido, mostra uma cena parada.
-- Mantenha os cortes a mais de 2 segundos um do outro, por causa de quem é sensível a luz piscando.
+- A câmera é um plano único, sem cortes, inclusive de uma partida para a outra. O roteiro só diz para onde olhar (`look`), e ela vai até lá devagar. A primeira pose é a da vista 3D da partida.
 
 ## Demonstração
 
