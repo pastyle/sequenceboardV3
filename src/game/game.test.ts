@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FirestoreGame, FirestorePlayer } from '../types/firebase';
-import { applyDiscard, applyMove, nextTurnUid, pickNewHost, planPairs, planStart, toBoardState } from './engine';
+import { applyDiscard, applyMove, nextTurnUid, pickNewHost, planBot, planPairs, planStart, toBoardState } from './engine';
 import { calculateBotMove } from './bot';
 import { planMonitorActions, type MonitorClock } from './monitor';
 import { hasAnyValidMove } from '../utils/move-detection';
@@ -157,6 +157,54 @@ describe('start', () => {
     });
 });
 
+describe('bots added by the host', () => {
+    const room = () => {
+        const game = makeGame({ status: 'waiting', maxPlayers: 3 });
+        delete game.players.b;
+        for (let i = 0; i < 2; i++) { const bot = planBot(game, NOW); game.players[bot.uid] = bot; }
+        return game;
+    };
+
+    it('take free seats only, and only before the match', () => {
+        const game = room();
+        expect(Object.keys(game.players)).toEqual(['a', 'bot-1', 'bot-2']);
+        expect(() => planBot(game, NOW)).toThrow('full');
+        delete game.players['bot-1'];
+        expect(planBot(game, NOW).uid).toBe('bot-1');
+        expect(() => planBot({ ...game, status: 'playing' }, NOW)).toThrow('started');
+    });
+
+    it('are never dropped from the room nor made host', () => {
+        const game = room();
+        const clock: MonitorClock = {};
+        for (let s = 0; s <= 90; s++) {
+            game.players.a.lastSeen = NOW + s;
+            expect(planMonitorActions(game, 'a', NOW + s * 1000, clock)).toEqual([]);
+        }
+        game.players.a = { ...game.players.a, status: 'offline', isBot: true };
+        expect(pickNewHost(game)).toBeNull();
+        delete game.players.a;
+        expect(pickNewHost(game)).toBeNull();
+    });
+
+    it('play soon, and a person alone with them also has a time limit', () => {
+        const turn = (currentTurn: string, seconds: number, extra: Partial<FirestorePlayer> = {}) => {
+            const game = makeGame({ players: { ...room().players, b: player('b', extra) }, currentTurn });
+            const clock: MonitorClock = {};
+            let actions = planMonitorActions(game, 'a', NOW, clock);
+            for (let s = 1; s <= seconds; s++) {
+                game.players.b.lastSeen = NOW + s;
+                actions = planMonitorActions(game, 'a', NOW + s * 1000, clock);
+            }
+            return actions.map(x => x.type);
+        };
+        expect(turn('bot-1', 3)).toContain('playTurn');
+        expect(turn('a', 40)).not.toContain('playTurn'); // b is there and plays for a
+        expect(turn('a', 25, { status: 'offline', isBot: true })).not.toContain('playTurn');
+        expect(turn('a', 40, { status: 'offline', isBot: true })).toContain('playTurn');
+    });
+});
+
 describe('monitor', () => {
     const run = (game: FirestoreGame, seconds: number, clock: MonitorClock = {}) => {
         let actions = planMonitorActions(game, 'a', NOW, clock);
@@ -171,6 +219,16 @@ describe('monitor', () => {
         game.players.b = { ...game.players.b, isBot: true, status: 'offline' };
         expect(run(game, 3)).toEqual(['playTurn']);
         expect(run(game, 600)).toContain('playTurn'); // No time limit after which the game stalls
+    });
+
+    it('gives each turn the time chosen for the room, 30 seconds in older rooms', () => {
+        [undefined, 30, 60].forEach(turnSeconds => {
+            const game = makeGame({ currentTurn: 'b', ...(turnSeconds && { turnSeconds }) });
+            const limit = turnSeconds ?? 30;
+            game.players.b.lastSeen = NOW;
+            expect(run(game, limit)).not.toContain('playTurn');
+            expect(run(game, limit + 4)).toContain('playTurn');
+        });
     });
 
     it('keeps the seat during a game and frees it in the waiting room', () => {

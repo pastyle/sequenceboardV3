@@ -12,6 +12,7 @@ import { PlayerPanel } from '../ui/PlayerPanel';
 import { RemovalShow } from '../ui/RemovalShow';
 import { Scene, TopBar } from '../ui/Scene';
 import { pieceInfo, pieceName, TEAM_LOOK } from '../ui/pieces';
+import { DEFAULT_TURN_SECONDS } from '../game/config';
 import { winsText } from '../ui/teams';
 import type { TeamWins } from '../ui/teams';
 import { playSound } from '../ui/sound';
@@ -19,14 +20,13 @@ import { useNow } from '../ui/useNow';
 import { useRemoval } from '../ui/useRemoval';
 import type { Removal } from '../ui/useRemoval';
 
-const TURN_SECONDS = 30;
-
 export interface MatchViewProps {
     roomId: string;
     state: GameState;
     localPlayer?: Player;
     isMyTurn: boolean;
     turnStartedAt?: number;
+    turnSeconds?: number;
     lastMove?: Move;
     teamWins?: TeamWins;
     canDiscard: boolean;
@@ -40,7 +40,7 @@ export interface MatchViewProps {
 }
 
 export const MatchView: React.FC<MatchViewProps> = ({
-    roomId, state, localPlayer, isMyTurn, turnStartedAt, lastMove, teamWins, canDiscard, notYourTurn,
+    roomId, state, localPlayer, isMyTurn, turnStartedAt, turnSeconds = DEFAULT_TURN_SECONDS, lastMove, teamWins, canDiscard, notYourTurn,
     onPick, onCell, onDiscard, onRestart, onRoom, onExit
 }) => {
     const { t } = useLanguage();
@@ -69,7 +69,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
     const current = players[state.currentPlayerIndex];
     const now = useNow(!winner);
-    const seconds = turnStartedAt ? Math.min(TURN_SECONDS, Math.max(0, TURN_SECONDS - (now - turnStartedAt) / 1000)) : TURN_SECONDS;
+    const seconds = turnStartedAt ? Math.min(turnSeconds, Math.max(0, turnSeconds - (now - turnStartedAt) / 1000)) : turnSeconds;
 
     // ----- Sons -----
     const wholeSecond = Math.ceil(seconds);
@@ -176,7 +176,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
     const panel = (player: Player, isLocal: boolean) => (
         <PlayerPanel
-            player={player} isLocal={isLocal} note={note(player)} turnLimit={TURN_SECONDS}
+            player={player} isLocal={isLocal} note={note(player)} turnLimit={turnSeconds}
             seconds={!winner && online && current?.uid === player.uid ? seconds : null}
         />
     );

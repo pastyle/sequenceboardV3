@@ -27,7 +27,7 @@ export const PlayerPanel: React.FC<PlayerPanelProps> = ({ player, isLocal, note,
 
     let status = note;
     let statusColor = '#D9D2FF';
-    if (player.isBot) {
+    if (player.isBot && !player.cpu) {
         status = t.game_bot;
         statusColor = '#8DFFF4';
     } else if (offline) {

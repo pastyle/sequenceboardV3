@@ -21,7 +21,8 @@ export interface FirestorePlayer {
     team?: number;
     hand?: string[];
     color?: string;
-    isBot?: boolean;
+    isBot?: boolean; // A bot is playing this seat right now
+    cpu?: boolean; // Added by the host as a bot: there is no person behind this seat
 }
 
 export interface Move {
@@ -38,6 +39,7 @@ export interface FirestoreGame {
     roomId: string;
     status: GameStatus;
     maxPlayers: number;
+    turnSeconds?: number; // Absent in rooms created before it could be chosen
     players: Record<string, FirestorePlayer>;
     createdAt: number;
     turnStartedAt?: number;

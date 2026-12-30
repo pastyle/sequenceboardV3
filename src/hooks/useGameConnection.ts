@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { FirestoreGame, GameStatus } from '../types/firebase';
 import {
+    addBot as addBotService,
     createGame as createGameService,
     joinGame as joinGameService,
+    removeBot as removeBotService,
     returnToLobby as returnToLobbyService,
     startGame as startGameService,
     leaveGame as leaveGameService,
@@ -78,11 +80,11 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
         return () => unsubscribe();
     }, [roomId, uid]);
 
-    const createGame = useCallback(async (userUid: string, userName: string, maxPlayers: number, isPrivate: boolean, password?: string) => {
+    const createGame = useCallback(async (userUid: string, userName: string, maxPlayers: number, isPrivate: boolean, password?: string, turnSeconds?: number) => {
         setLoading(true);
         setError(null);
         try {
-            const newRoomId = await createGameService(userUid, userName, maxPlayers, isPrivate, password);
+            const newRoomId = await createGameService(userUid, userName, maxPlayers, isPrivate, password, turnSeconds);
             setRoomId(newRoomId);
             localStorage.setItem('lastGameRoomId', newRoomId);
             localStorage.setItem('lastPlayerName', userName);
@@ -158,6 +160,16 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
         }
     }, [roomId]);
 
+    const addBot = useCallback(async () => {
+        if (!roomId) return;
+        await addBotService(roomId).catch(err => console.error('Failed to add a bot', err));
+    }, [roomId]);
+
+    const removeBot = useCallback(async (botUid: string) => {
+        if (!roomId) return;
+        await removeBotService(roomId, botUid).catch(err => console.error('Failed to remove the bot', err));
+    }, [roomId]);
+
     return {
         game: roomId ? game : null,
         // Until the first answer arrives, "no game" does not mean the room is gone
@@ -169,6 +181,8 @@ export const useGameConnection = (initialRoomId: string | null = null) => {
         leaveGame,
         updateStatus,
         startGame,
-        returnToLobby
+        returnToLobby,
+        addBot,
+        removeBot
     };
 };

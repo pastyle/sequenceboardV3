@@ -86,6 +86,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .mesa-lugares { position: relative; width: 100%; max-width: 900px; margin: 0 auto; }
 .lugar { position: absolute; width: 23.5%; min-width: 118px; transform: translateX(-50%); padding: 9px 12px 11px; text-align: center; }
 .nome { font: italic 800 24px/1.15 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tirar { min-height: 40px; margin: 2px 0 -4px; padding: 0 14px; background: none; border: 0; color: #8dfff4; font: 600 15px/1 'Open Sans', sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.tirar:disabled { opacity: .5; cursor: default; }
 .aguarda { width: min(560px, 100%); padding: 18px 26px 20px; display: grid; justify-items: center; gap: 6px; --b: linear-gradient(100deg, #ffd166, #ff6fb0); --in: linear-gradient(100deg, #5a1f8c, #2a1670); }
 .aguarda strong { font: italic 900 clamp(24px, 2.6vw, 36px)/1.1 var(--display); text-transform: uppercase; color: #ffd166; }
 .aguarda-quem { max-width: 100%; font-size: 17px; overflow-wrap: anywhere; }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useLanguage } from '../../i18n';
+import { DEFAULT_TURN_SECONDS, TURN_SECONDS_OPTIONS } from '../../game/config';
+import { fill, useLanguage } from '../../i18n';
 import type { Team } from '../../types/game.types';
 import { Scene, TopBar } from '../../ui/Scene';
 import { Slab, Tower } from '../../ui/Tower';
@@ -12,7 +13,7 @@ const SEATS: Record<number, { x: number; y: number; team: Team }[]> = {
 };
 
 interface CreateGameScreenProps {
-    onCreate: (name: string, maxPlayers: number, isPrivate: boolean, password?: string) => Promise<void>;
+    onCreate: (name: string, maxPlayers: number, turnSeconds: number, isPrivate: boolean, password?: string) => Promise<void>;
 }
 
 export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({ onCreate }) => {
@@ -20,6 +21,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({ onCreate }) 
     const navigate = useNavigate();
     const [name, setName] = useState(() => localStorage.getItem('lastPlayerName') ?? '');
     const [count, setCount] = useState(2);
+    const [turnSeconds, setTurnSeconds] = useState<number>(DEFAULT_TURN_SECONDS);
     const [isPrivate, setIsPrivate] = useState(false);
     const [password, setPassword] = useState('');
     const [busy, setBusy] = useState(false);
@@ -31,7 +33,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({ onCreate }) 
         setBusy(true);
         setFailed(false);
         try {
-            await onCreate(name.trim(), count, isPrivate, isPrivate ? password : undefined);
+            await onCreate(name.trim(), count, turnSeconds, isPrivate, isPrivate ? password : undefined);
         } catch (err) {
             console.error('Create failed', err);
             setFailed(true);
@@ -71,6 +73,14 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({ onCreate }) 
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
                             {[2, 3, 4].map(n => (
                                 <button key={n} type="button" className={`bt ${n === count ? 'p' : ''}`} aria-pressed={n === count} onClick={() => setCount(n)} style={{ minHeight: 88, fontSize: 40 }}>{n}</button>
+                            ))}
+                        </div>
+                    </div>
+                    <div className="campo">
+                        <span className="lb">{t.create_turn}</span>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+                            {TURN_SECONDS_OPTIONS.map(n => (
+                                <button key={n} type="button" className={`bt ${n === turnSeconds ? 'p' : ''}`} aria-pressed={n === turnSeconds} aria-label={fill(t.create_turnOption, { n })} onClick={() => setTurnSeconds(n)} style={{ minHeight: 64, fontSize: 28, textTransform: 'none' }}>{n}s</button>
                             ))}
                         </div>
                     </div>

@@ -164,6 +164,7 @@ function gameReducer(state: GameState, action: Action): GameState {
                         isHost: fsPlayer.isHost,
                         connectionStatus: fsPlayer.status,
                         isBot: fsPlayer.isBot,
+                        cpu: fsPlayer.cpu,
                         lastSeen: fsPlayer.lastSeen,
                         wins: game.wins?.[uid] ?? 0
                     };

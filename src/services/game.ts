@@ -15,10 +15,10 @@ import {
 } from 'firebase/firestore';
 import { db, isEmulator } from '../lib/firebase/config';
 import type { FirestoreGame, GameStatus, FirestorePlayer } from '../types/firebase';
-import { ABANDONED_ROOM_MS } from '../game/config';
+import { ABANDONED_ROOM_MS, DEFAULT_TURN_SECONDS } from '../game/config';
 import { calculateBotMove } from '../game/bot';
 import {
-    applyDiscard, applyMove, GameRuleError, isRealPlayer, nextTurnUid, pickNewHost, planPairs, planStart, teamFromNumber,
+    applyDiscard, applyMove, GameRuleError, humanPlayers, isRealPlayer, nextTurnUid, pickNewHost, planBot, planPairs, planStart, teamFromNumber,
     playerTeam, realPlayers, toBoardState, type TurnUpdate
 } from '../game/engine';
 import { checkPassword, hashPassword } from './password';
@@ -129,7 +129,8 @@ export const createGame = async (
     hostName: string,
     maxPlayers: number = 2,
     isPrivate: boolean = false,
-    password?: string
+    password?: string,
+    turnSeconds: number = DEFAULT_TURN_SECONDS
 ): Promise<string> => {
     let roomId = generateRoomCode();
     let available = await isRoomCodeAvailable(roomId);
@@ -154,6 +155,7 @@ export const createGame = async (
         roomId: roomId,
         status: 'waiting',
         maxPlayers: maxPlayers,
+        turnSeconds,
         players: {
             [hostUid]: initialPlayer
         },
@@ -219,7 +221,7 @@ export const returnToLobby = (roomId: string): Promise<void> =>
         };
         const players = { ...game.players };
         Object.entries(game.players).forEach(([uid, player]) => {
-            if (!isRealPlayer(player) || (player.isBot && player.status === 'offline')) {
+            if (!isRealPlayer(player) || (player.isBot && !player.cpu && player.status === 'offline')) {
                 delete players[uid];
                 updates[`players.${uid}`] = deleteField();
             } else {
@@ -267,6 +269,20 @@ export const joinGame = async (roomId: string, playerUid: string, playerName: st
     await assignPairs(roomId).catch(err => console.error('Failed to assign teams', err));
 };
 
+/** Puts a bot in a free seat of the waiting room. */
+export const addBot = async (roomId: string): Promise<void> => {
+    await updateGame(roomId, (game) => {
+        const bot = planBot(game, Date.now());
+        return { [`players.${bot.uid}`]: bot, [`wins.${bot.uid}`]: deleteField() };
+    });
+    await assignPairs(roomId).catch(err => console.error('Failed to assign teams', err));
+};
+
+/** Frees the seat of a bot, for example to let a person in. */
+export const removeBot = (roomId: string, botUid: string): Promise<void> =>
+    updateGame(roomId, (game) =>
+        game.status === 'waiting' && game.players[botUid]?.cpu ? { [`players.${botUid}`]: deleteField() } : null);
+
 /** Sets the teams as soon as the fourth player is in the waiting room. */
 const assignPairs = (roomId: string): Promise<void> =>
     updateGame(roomId, (game) => {
@@ -299,6 +315,10 @@ export const leaveGame = (roomId: string, playerUid: string): Promise<void> =>
         } else {
             delete players[playerUid];
             updates[`players.${playerUid}`] = deleteField();
+            if (humanPlayers({ players }).length === 0) {
+                Object.keys(players).forEach(uid => { updates[`players.${uid}`] = deleteField(); });
+                return updates; // Bots do not keep an empty room open
+            }
         }
 
         const newHost = pickNewHost({ ...game, players });
@@ -432,7 +452,7 @@ export const listActiveGames = (callback: (games: FirestoreGame[]) => void) => {
                 deleteDoc(docSnap.ref).catch(console.error);
                 return;
             }
-            if (players.length === 0) return;
+            if (humanPlayers(data).length === 0) return;
 
             // The list only needs room details, so cards never reach the screens from here
             games.push({ ...toClientGame(docSnap.id, data), deck: [], discardPile: [] });

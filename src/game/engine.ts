@@ -39,6 +39,21 @@ export const isRealPlayer = (player: FirestorePlayer | undefined): player is Fir
 export const realPlayers = (game: Pick<FirestoreGame, 'players'>): Record<string, FirestorePlayer> =>
     Object.fromEntries(Object.entries(game.players || {}).filter(([, p]) => isRealPlayer(p)));
 
+/** The people in the room, without the bots the host added. */
+export const humanPlayers = (game: Pick<FirestoreGame, 'players'>): FirestorePlayer[] =>
+    Object.values(realPlayers(game)).filter(p => !p.cpu);
+
+/** A bot for a free seat of the waiting room. */
+export const planBot = (game: FirestoreGame, now: number): FirestorePlayer => {
+    const players = realPlayers(game);
+    if (game.status !== 'waiting') throw new GameRuleError('Game already started');
+    if (Object.keys(players).length >= game.maxPlayers) throw new GameRuleError('Room is full');
+    let n = 1;
+    while (players[`bot-${n}`]) n++;
+    // Offline and isBot is how a seat played by a bot already looks to every browser
+    return { uid: `bot-${n}`, name: `Bot ${n}`, isHost: false, status: 'offline', lastSeen: now, isBot: true, cpu: true };
+};
+
 /** Builds the board used by the rules. Accepts the flat (database) and 10x10 (memory) formats. */
 export const toBoardState = (board: FirestoreGame['board']): BoardState => {
     const flat = (board as (string | number | string[])[]).flat().map(String);
@@ -254,7 +269,7 @@ export const pickNewHost = (game: FirestoreGame): string | null => {
     const isGone = (p: FirestorePlayer) => p.status === 'offline' && !!p.isBot;
     const host = Object.values(players).find(p => p.isHost);
     if (host && !isGone(host)) return null;
-    const candidates = [...new Set([...getTurnOrder(game), ...Object.keys(players)])];
+    const candidates = [...new Set([...getTurnOrder(game), ...Object.keys(players)])].filter(uid => !players[uid].cpu);
     const next = candidates.find(uid => players[uid].status === 'online' && !players[uid].isBot);
     return next ?? (host ? null : candidates[0] ?? null);
 };

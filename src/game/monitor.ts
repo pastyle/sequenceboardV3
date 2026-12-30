@@ -1,7 +1,7 @@
 import type { FirestoreGame } from '../types/firebase';
 import { pickNewHost, realPlayers } from './engine';
 import {
-    BOT_AFTER_MS, BOT_MOVE_DELAY_MS, OFFLINE_AFTER_MS, REMOVE_AFTER_MS, SUSPENDED_AFTER_MS, TURN_TIMEOUT_MS
+    BOT_AFTER_MS, BOT_MOVE_DELAY_MS, OFFLINE_AFTER_MS, DEFAULT_TURN_SECONDS, REMOVE_AFTER_MS, SUSPENDED_AFTER_MS, TURN_GRACE_MS
 } from './config';
 
 export type MonitorAction =
@@ -47,6 +47,7 @@ export const planMonitorActions = (
     const playing = game.status === 'playing' && !game.winnerTeam;
 
     Object.entries(players).forEach(([uid, player]) => {
+        if (player.cpu) return; // Never drops, never comes back
         const idle = age(clock, `seen:${uid}`, player.lastSeen, now);
         if (player.isBot && player.status === 'online') actions.push({ type: 'disableBot', uid });
         if (uid === myUid) return;
@@ -65,9 +66,12 @@ export const planMonitorActions = (
     if (playing) {
         const uid = game.currentTurn;
         const turnAge = age(clock, 'turn', game.turnStartedAt, now);
+        const turnLimit = (game.turnSeconds ?? DEFAULT_TURN_SECONDS) * 1000 + TURN_GRACE_MS;
+        // Normally the others play for an idle player; against bots only, there is nobody else to do it
+        const alone = Object.values(players).every(p => p.uid === myUid || p.isBot);
         if (!uid || !players[uid]) {
             actions.push({ type: 'skipMissingTurn' });
-        } else if (uid !== myUid && turnAge > (players[uid].isBot ? BOT_MOVE_DELAY_MS : TURN_TIMEOUT_MS)) {
+        } else if ((uid !== myUid || alone) && turnAge > (players[uid].isBot ? BOT_MOVE_DELAY_MS : turnLimit)) {
             actions.push({ type: 'playTurn', uid, turnId: game.turnStartedAt });
         }
     }
