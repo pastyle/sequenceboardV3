@@ -14,6 +14,8 @@ interface WaitingRoomProps {
     currentUserUid?: string;
     onStartGame: () => void;
     onLeaveGame: () => void;
+    onAddBot: () => Promise<void>;
+    onRemoveBot: (uid: string) => Promise<void>;
     loading?: boolean;
 }
 
@@ -21,9 +23,10 @@ interface WaitingRoomProps {
 const SPOTS = [{ x: 200, y: 280 }, { x: 450, y: 160 }, { x: 700, y: 280 }, { x: 450, y: 410 }];
 const ORDER: Record<number, number[]> = { 2: [0, 2], 3: [0, 2, 3], 4: [0, 1, 2, 3] };
 
-export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, onStartGame, onLeaveGame, loading }) => {
+export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, onStartGame, onLeaveGame, onAddBot, onRemoveBot, loading }) => {
     const { t } = useLanguage();
     const [copied, setCopied] = useState(false);
+    const [seating, setSeating] = useState(false);
     const players = seatedPlayers(game);
     // Em duplas, os parceiros ficam de frente (lugares 0 e 2, 1 e 3). Antes disso, as cores são só ilustrativas.
     const pairs = getPairs(game);
@@ -42,6 +45,11 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
             return { team, name: t[`teamName_${team}`], sub: fill(t.wait_and, { a: label(duo[0]), b: label(duo[1]) }), wins: game.teamWins?.[team] ?? 0 };
         })
         : seats.flatMap(({ team, player }) => (player ? [{ team, name: label(player), sub: '', wins: wins(player) }] : []));
+
+    const changeBots = (change: Promise<void>) => {
+        setSeating(true);
+        change.finally(() => setSeating(false));
+    };
 
     const copy = () => {
         navigator.clipboard.writeText(game.roomId).then(() => {
@@ -79,7 +87,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
                             {spots.map((spot, i) => (
                                 <g key={i} transform={`translate(${SPOTS[spot].x} ${SPOTS[spot].y})`}>
                                     {seats[i].player
-                                        ? <g opacity={seats[i].player?.status === 'online' ? 1 : 0.4}><Tower team={seats[i].team} size={56} height={150} stroke={5} rising /></g>
+                                        ? <g opacity={seats[i].player?.status === 'online' || seats[i].player?.cpu ? 1 : 0.4}><Tower team={seats[i].team} size={56} height={150} stroke={5} rising /></g>
                                         : <path d="M0 -28L50 0L0 28L-50 0Z" fill="rgba(20,12,66,0.45)" stroke="#FFFFFF" strokeOpacity="0.7" strokeDasharray="5 6" />}
                                 </g>
                             ))}
@@ -87,17 +95,23 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
                         {spots.map((spot, i) => {
                             const { player, team } = seats[i];
                             const at = { left: `${SPOTS[spot].x / 9}%`, top: `${(SPOTS[spot].y + 42) / 6}%` };
+                            if (!player && isHost) return (
+                                <div key={i} className="lugar" style={{ ...at, padding: 0 }}>
+                                    <button type="button" className="bt m" style={{ width: '100%', padding: '0 8px 8px' }} disabled={seating || loading} aria-label={t.wait_addBot} onClick={() => changeBots(onAddBot())}><Icon name="plus" size={20} />Bot</button>
+                                </div>
+                            );
                             if (!player) return <div key={i} className="lugar lb" style={{ ...at, color: '#FFFFFF' }}>{t.wait_free}</div>;
-                            const status = player.status !== 'online' ? t.wait_offline : pairs ? t[`teamName_${team}`] : player.isHost ? t.wait_host : t.wait_ready;
+                            const status = player.cpu ? (pairs ? t[`teamName_${team}`] : t.wait_bot) : player.status !== 'online' ? t.wait_offline : pairs ? t[`teamName_${team}`] : player.isHost ? t.wait_host : t.wait_ready;
                             return (
                                 <div key={i} className="pn lugar" style={{ ...at, '--b': TEAM_LOOK[team].gradient } as React.CSSProperties}>
                                     <div className="nome">{label(player)}</div>
-                                    <div className="suave" style={{ fontSize: 15, lineHeight: 1.3 }}>{status}</div>
+                                    {!(player.cpu && isHost) && <div className="suave" style={{ fontSize: 15, lineHeight: 1.3 }}>{status}</div>}
+                                    {player.cpu && isHost && <button type="button" className="tirar" disabled={seating || loading} aria-label={fill(t.wait_removeBot, { name: player.name })} onClick={() => changeBots(onRemoveBot(player.uid))}>{t.wait_remove}</button>}
                                 </div>
                             );
                         })}
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, marginTop: 12, textAlign: 'center' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, marginTop: 'clamp(12px, calc(44px - 2vw), 36px)', textAlign: 'center' }}>
                         {isHost && (
                             <button type="button" className="bt p g" onClick={onStartGame} disabled={!canStart || loading} style={{ minWidth: 'min(380px, 100%)' }}>
                                 <Icon name="play" />{loading ? t.wait_starting : fill(t.wait_start, { n: Math.max(2, players.length) })}
@@ -111,7 +125,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
                             </div>
                         )}
                         <span className={isHost ? '' : 'suave'}>
-                            {canStart ? `${pairs ? t.wait_facing : t[`wait_mode${players.length}`]}${pairs ? '' : ` ${t.wait_colors}`}` : t.wait_needTwo}
+                            {canStart ? `${pairs ? t.wait_facing : t[`wait_mode${players.length}`]}${pairs ? '' : ` ${t.wait_colors}`}` : isHost ? t.wait_needTwoHost : t.wait_needTwo}
                         </span>
                         <span className="suave">{fill(t.wait_turn, { n: game.turnSeconds ?? DEFAULT_TURN_SECONDS })}</span>
                     </div>

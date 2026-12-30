@@ -58,7 +58,7 @@ export const GameRoute: React.FC<{ uid: string }> = ({ uid }) => {
 const ConnectedGame: React.FC<{ code: string; uid: string }> = ({ code, uid }) => {
     const { t } = useLanguage();
     const navigate = useNavigate();
-    const { game, leaveGame, startGame, returnToLobby, loading } = useGameConnection(code);
+    const { game, leaveGame, startGame, returnToLobby, addBot, removeBot, loading } = useGameConnection(code);
     const { state, handleCardClick, handleBoardClick, handleDiscard, canDiscard, resetGame, turnError, localPlayer, isMyTurn } = useGameState(game, uid);
     const [notice, setNotice] = useState('');
     const wasAway = useRef<Record<string, boolean>>({});
@@ -85,7 +85,7 @@ const ConnectedGame: React.FC<{ code: string; uid: string }> = ({ code, uid }) =
     if (game.status === 'waiting') {
         return (
             <WaitingRoom
-                game={game} currentUserUid={uid} loading={loading} onStartGame={startGame}
+                game={game} currentUserUid={uid} loading={loading} onStartGame={startGame} onAddBot={addBot} onRemoveBot={removeBot}
                 onLeaveGame={async () => {
                     localStorage.removeItem('lastGameRoomId');
                     navigate('/');

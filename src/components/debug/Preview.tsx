@@ -98,7 +98,7 @@ const Preview: React.FC = () => {
             roomId: 'K7M2QX', status: 'waiting', maxPlayers: count, wins: Object.fromEntries(state.players.map(p => [p.uid, p.wins])), teamWins,
             players: Object.fromEntries(state.players.map(p => [p.uid, { ...p, status: 'online', color: p.team }])),
         } as unknown as FirestoreGame;
-        return <WaitingRoom game={game} currentUserUid={mode === 'aguarda' ? 'p1' : 'p0'} onStartGame={() => undefined} onLeaveGame={() => { window.location.href = '/'; }} />;
+        return <WaitingRoom game={game} currentUserUid={mode === 'aguarda' ? 'p1' : 'p0'} onStartGame={() => undefined} onAddBot={async () => undefined} onRemoveBot={async () => undefined} onLeaveGame={() => { window.location.href = '/'; }} />;
     }
 
     return (

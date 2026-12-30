@@ -21,7 +21,8 @@ export interface FirestorePlayer {
     team?: number;
     hand?: string[];
     color?: string;
-    isBot?: boolean;
+    isBot?: boolean; // A bot is playing this seat right now
+    cpu?: boolean; // Added by the host as a bot: there is no person behind this seat
 }
 
 export interface Move {
