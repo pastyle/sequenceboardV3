@@ -40,6 +40,7 @@ export interface FirestoreGame {
     status: GameStatus;
     maxPlayers: number;
     turnSeconds?: number; // Absent in rooms created before it could be chosen
+    hardcore?: boolean; // The board doesn't show where the selected piece fits
     players: Record<string, FirestorePlayer>;
     createdAt: number;
     turnStartedAt?: number;

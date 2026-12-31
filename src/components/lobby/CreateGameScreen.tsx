@@ -13,7 +13,7 @@ const SEATS: Record<number, { x: number; y: number; team: Team }[]> = {
 };
 
 interface CreateGameScreenProps {
-    onCreate: (name: string, maxPlayers: number, turnSeconds: number, isPrivate: boolean, password?: string) => Promise<void>;
+    onCreate: (name: string, maxPlayers: number, turnSeconds: number, hardcore: boolean, isPrivate: boolean, password?: string) => Promise<void>;
 }
 
 export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({ onCreate }) => {
@@ -22,6 +22,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({ onCreate }) 
     const [name, setName] = useState(() => localStorage.getItem('lastPlayerName') ?? '');
     const [count, setCount] = useState(2);
     const [turnSeconds, setTurnSeconds] = useState<number>(DEFAULT_TURN_SECONDS);
+    const [hardcore, setHardcore] = useState(false);
     const [isPrivate, setIsPrivate] = useState(false);
     const [password, setPassword] = useState('');
     const [busy, setBusy] = useState(false);
@@ -33,7 +34,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({ onCreate }) 
         setBusy(true);
         setFailed(false);
         try {
-            await onCreate(name.trim(), count, turnSeconds, isPrivate, isPrivate ? password : undefined);
+            await onCreate(name.trim(), count, turnSeconds, hardcore, isPrivate, isPrivate ? password : undefined);
         } catch (err) {
             console.error('Create failed', err);
             setFailed(true);
@@ -84,6 +85,15 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({ onCreate }) 
                             ))}
                         </div>
                     </div>
+                    <label htmlFor="hardcore" className="linha" style={{ position: 'relative', minHeight: 48, cursor: 'pointer' }}>
+                        <span>
+                            <span className="lb">{t.create_hardcore}</span>
+                            <span className="suave" style={{ display: 'block', fontSize: 15, lineHeight: 1.3 }}>{t.create_hardcoreText}</span>
+                        </span>
+                        <span style={{ position: 'relative', display: 'flex' }}>
+                            <input className="sw" id="hardcore" type="checkbox" checked={hardcore} onChange={e => setHardcore(e.target.checked)} /><span />
+                        </span>
+                    </label>
                     <label htmlFor="priv" className="linha" style={{ position: 'relative', minHeight: 48, cursor: 'pointer' }}>
                         <span className="lb">{t.lobby_locked}</span>
                         <span style={{ position: 'relative', display: 'flex' }}>

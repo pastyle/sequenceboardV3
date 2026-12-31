@@ -27,6 +27,7 @@ export interface MatchViewProps {
     isMyTurn: boolean;
     turnStartedAt?: number;
     turnSeconds?: number;
+    hardcore?: boolean;
     lastMove?: Move;
     teamWins?: TeamWins;
     canDiscard: boolean;
@@ -40,7 +41,7 @@ export interface MatchViewProps {
 }
 
 export const MatchView: React.FC<MatchViewProps> = ({
-    roomId, state, localPlayer, isMyTurn, turnStartedAt, turnSeconds = DEFAULT_TURN_SECONDS, lastMove, teamWins, canDiscard, notYourTurn,
+    roomId, state, localPlayer, isMyTurn, turnStartedAt, turnSeconds = DEFAULT_TURN_SECONDS, hardcore, lastMove, teamWins, canDiscard, notYourTurn,
     onPick, onCell, onDiscard, onRestart, onRoom, onExit
 }) => {
     const { t } = useLanguage();
@@ -128,7 +129,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
     else if (canDiscard) hint = selected ? fill(t.game_hintSwap, { piece: pieceName(selected, t).split(',')[0] }) : t.game_hintNoMove;
     else if (selected) {
         const kind = pieceInfo(selected).kind;
-        hint = kind === 'plus' ? t.game_hintPlus : kind === 'minus' ? t.game_hintMinus : t.game_hintCell;
+        hint = kind === 'plus' ? t.game_hintPlus : kind === 'minus' ? t.game_hintMinus : hardcore ? t.game_hintHardcore : t.game_hintCell;
     }
     const alert = notYourTurn ? t.game_notYourTurn : warning;
 
@@ -210,6 +211,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 board={board}
                 currentPlayer={localPlayer ?? current}
                 selectedCard={selected}
+                hardcore={hardcore}
                 previewCard={winner ? null : hovered}
                 lastMove={lastMove}
                 winningCells={state.winningCells}

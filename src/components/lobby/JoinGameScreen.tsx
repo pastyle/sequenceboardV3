@@ -67,6 +67,7 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({ game, onJoin, on
                     <div>
                         <h1 className="tt" style={{ fontSize: 'clamp(32px, 3.4vw, 46px)' }}>{t.join_title}</h1>
                         <p className="suave" style={{ marginTop: 12, fontSize: 18 }}>{fill(t.join_table, { name: host?.name ?? '?', n: players.length, max: game.maxPlayers })}</p>
+                        {game.hardcore && <p className="suave" style={{ marginTop: 4, fontSize: 18 }}>{t.wait_hardcore}</p>}
                     </div>
                     {!closed && (
                         <div className="campo">

@@ -130,7 +130,8 @@ export const createGame = async (
     maxPlayers: number = 2,
     isPrivate: boolean = false,
     password?: string,
-    turnSeconds: number = DEFAULT_TURN_SECONDS
+    turnSeconds: number = DEFAULT_TURN_SECONDS,
+    hardcore: boolean = false
 ): Promise<string> => {
     let roomId = generateRoomCode();
     let available = await isRoomCodeAvailable(roomId);
@@ -156,6 +157,7 @@ export const createGame = async (
         status: 'waiting',
         maxPlayers: maxPlayers,
         turnSeconds,
+        hardcore,
         players: {
             [hostUid]: initialPlayer
         },

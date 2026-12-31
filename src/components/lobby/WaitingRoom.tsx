@@ -128,6 +128,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({ game, currentUserUid, 
                             {canStart ? `${pairs ? t.wait_facing : t[`wait_mode${players.length}`]}${pairs ? '' : ` ${t.wait_colors}`}` : isHost ? t.wait_needTwoHost : t.wait_needTwo}
                         </span>
                         <span className="suave">{fill(t.wait_turn, { n: game.turnSeconds ?? DEFAULT_TURN_SECONDS })}</span>
+                        {game.hardcore && <span className="suave">{t.wait_hardcore}</span>}
                     </div>
                 </div>
                 <section className="pn vitorias">

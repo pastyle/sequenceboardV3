@@ -23,6 +23,8 @@ export interface Insets { top?: number; right?: number; bottom?: number; left?: 
 export interface SceneState {
     board: BoardState;
     valid: ValidMove[];
+    /** O toque no corpo de qualquer torre conta como toque na casa dela, mesmo sem ela estar em `valid`. */
+    anyTower?: boolean;
     winningCells: CellPosition[];
     lastMove?: { row: number; col: number; removed: boolean };
 }
@@ -141,6 +143,7 @@ export class BoardEngine {
     private readonly riseAt = new Float64Array(CELLS).fill(-1);
     private readonly fadeAt = new Float64Array(CELLS).fill(-1);
     private readonly winAt = new Float64Array(CELLS).fill(-1);
+    private anyTower = false;
     private valid: ValidMove[] = new Array<ValidMove>(CELLS).fill(null);
     private last = -1;
     private started = false;
@@ -377,6 +380,7 @@ export class BoardEngine {
         }
 
         this.valid = state.valid;
+        this.anyTower = !!state.anyTower;
         this.last = last;
         for (let i = 0; i < CELLS; i++) {
             this.tileState.setXYZW(
@@ -678,7 +682,7 @@ export class BoardEngine {
         // Para remover, vale tocar no corpo da torre, não só no chão dela.
         let body = -1;
         for (let i = 0; i < CELLS; i++) {
-            if (this.valid[i] !== 'remove') continue;
+            if (this.anyTower ? !this.shown[i] : this.valid[i] !== 'remove') continue;
             const foot = this.project(i % 10 - 4.5, 0, Math.floor(i / 10) - 4.5);
             const top = this.project(i % 10 - 4.5, TOWER_HEIGHT * 0.8, Math.floor(i / 10) - 4.5);
             const inside = Math.abs(x - foot.x) < 0.34 * this.ppu && y < foot.y + 0.2 * this.ppu && y > top.y;

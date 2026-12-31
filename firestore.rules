@@ -11,7 +11,7 @@ service cloud.firestore {
       function isMember() { return uid() in resource.data.players; }
       function fixedFieldsKept() {
         return !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['roomId', 'createdAt', 'maxPlayers', 'turnSeconds', 'isPrivate', 'password', 'passwordSalt', 'passwordHash']);
+          .hasAny(['roomId', 'createdAt', 'maxPlayers', 'turnSeconds', 'hardcore', 'isPrivate', 'password', 'passwordSalt', 'passwordHash']);
       }
       function onlyJoins() {
         return resource.data.status == 'waiting'
