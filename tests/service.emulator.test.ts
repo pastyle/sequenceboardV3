@@ -153,3 +153,15 @@ it('shows the pairs in the waiting room and keeps them when one person is replac
         expect(started.players[uid].color).toBe(after.players[uid].color);
     }
 });
+
+it('keeps the hardcore choice from the room to the match, and leaves it off by default', async () => {
+    const plain = await service.createGame(me, 'Me', 2);
+    expect((await read(plain)).hardcore).toBe(false);
+
+    const roomId = await service.createGame(me, 'Me', 2, false, undefined, 60, true);
+    await service.joinGame(roomId, await asNewUser(), 'Two');
+    await service.startGame(roomId);
+    const game = await read(roomId);
+    expect(game).toMatchObject({ status: 'playing', hardcore: true, turnSeconds: 60 });
+    await expect(updateDoc(doc(db, 'games', roomId), { hardcore: false })).rejects.toThrow();
+});

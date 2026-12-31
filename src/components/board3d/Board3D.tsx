@@ -11,6 +11,8 @@ export interface Board3DProps {
     previewCard?: string | null;
     lastMove?: { position: { r: number; c: number }; type?: 'place' | 'remove' };
     winningCells: CellPosition[];
+    /** Modo hardcore: nada no tabuleiro indica onde a peça escolhida entra. */
+    hardcore?: boolean;
     onCellClick: (row: number, col: number) => void;
 
     /** Vista do tabuleiro. Sem ela, telas estreitas abrem de cima e as outras em 3D. */
@@ -48,7 +50,7 @@ const PLAIN: React.CSSProperties = {
 };
 
 export const Board3D: React.FC<Board3DProps> = ({
-    board, currentPlayer, selectedCard, previewCard, lastMove, winningCells, onCellClick,
+    board, currentPlayer, selectedCard, previewCard, lastMove, winningCells, hardcore = false, onCellClick,
     vista, insets, onRemoval, resetCamera, onCameraMove, describeCell = describe, className, style, onFrame,
 }) => {
     const host = useRef<HTMLDivElement>(null);
@@ -62,10 +64,12 @@ export const Board3D: React.FC<Board3DProps> = ({
     const card = selectedCard || previewCard || null;
     const team = currentPlayer.team;
     const valid = useMemo(() => board.flatMap((row, r) => row.map((_, c): ValidMove => {
-        if (!card) return null;
+        if (!card || hardcore) return null;
         const move = isValidMove(card, r, c, board, team);
         return move.isValid ? move.type ?? null : null;
-    })), [board, card, team]);
+    })), [board, card, team, hardcore]);
+    // Sem as casas válidas, o toque no corpo de uma torre ainda precisa contar como toque nela.
+    const anyTower = hardcore && !!card && cardFace(card).kind === 'minus';
 
     const { top, right, bottom, left } = insets ?? {};
     const latest = useRef({ onCellClick, onRemoval, onCameraMove, onFrame, vista: shownVista, insets: { top, right, bottom, left } });
@@ -119,10 +123,10 @@ export const Board3D: React.FC<Board3DProps> = ({
     const lastRemoved = lastMove?.type === 'remove';
     useEffect(() => {
         engine?.update({
-            board, valid, winningCells,
+            board, valid, anyTower, winningCells,
             lastMove: lastRow === undefined || lastCol === undefined ? undefined : { row: lastRow, col: lastCol, removed: lastRemoved },
         });
-    }, [engine, board, valid, winningCells, lastRow, lastCol, lastRemoved]);
+    }, [engine, board, valid, anyTower, winningCells, lastRow, lastCol, lastRemoved]);
 
     useEffect(() => { engine?.setVista(shownVista); }, [engine, shownVista]);
     useEffect(() => { engine?.resetCamera(); }, [engine, resetCamera]);

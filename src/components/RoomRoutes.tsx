@@ -24,8 +24,8 @@ export const CreateRoute: React.FC<{ uid: string }> = ({ uid }) => {
     const navigate = useNavigate();
     const { createGame } = useGameConnection();
     return (
-        <CreateGameScreen onCreate={async (name, maxPlayers, turnSeconds, isPrivate, password) => {
-            const code = await createGame(uid, name, maxPlayers, isPrivate, password, turnSeconds);
+        <CreateGameScreen onCreate={async (name, maxPlayers, turnSeconds, hardcore, isPrivate, password) => {
+            const code = await createGame(uid, name, maxPlayers, isPrivate, password, turnSeconds, hardcore);
             navigate(`/game/${code}`, { replace: true });
         }} />
     );
@@ -102,7 +102,7 @@ const ConnectedGame: React.FC<{ code: string; uid: string }> = ({ code, uid }) =
         <>
             <MatchView
                 roomId={code} state={state} localPlayer={localPlayer} isMyTurn={isMyTurn}
-                turnStartedAt={game.turnStartedAt} turnSeconds={game.turnSeconds} lastMove={game.lastMove} teamWins={game.teamWins} canDiscard={canDiscard} notYourTurn={!!turnError}
+                turnStartedAt={game.turnStartedAt} turnSeconds={game.turnSeconds} hardcore={game.hardcore} lastMove={game.lastMove} teamWins={game.teamWins} canDiscard={canDiscard} notYourTurn={!!turnError}
                 onPick={handleCardClick} onCell={handleBoardClick} onDiscard={handleDiscard} onRestart={resetGame} onRoom={returnToLobby}
                 onExit={() => navigate('/')}
             />
